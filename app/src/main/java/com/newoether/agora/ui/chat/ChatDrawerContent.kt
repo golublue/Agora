@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,12 +31,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import com.newoether.agora.data.CustomProviderConfig
+import com.newoether.agora.ui.chat.interaction.InteractionKind
 import com.newoether.agora.ui.components.AgoraDropdownMenu
 import com.newoether.agora.ui.components.AgoraDropdownMenuItem
 import com.newoether.agora.ui.motion.MotionAwareCircularProgressIndicator as CircularProgressIndicator
@@ -48,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -61,6 +70,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,9 +92,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.newoether.agora.R
 import com.newoether.agora.model.ChatConversation
+import com.newoether.agora.model.ChatFolder
+import com.newoether.agora.model.ChatFolderGroup
 import com.newoether.agora.data.replaceCustomProviderIdsForDisplay
 import com.newoether.agora.ui.chat.search.DrawerSearchBar
 import com.newoether.agora.ui.chat.search.SearchResultItem
@@ -93,9 +109,14 @@ import com.newoether.agora.ui.motion.LocalAgoraMotionPolicy
 import com.newoether.agora.ui.theme.ChatType
 import com.newoether.agora.util.verticalEdgeFade
 import com.newoether.agora.viewmodel.ChatViewModel
+import com.newoether.agora.viewmodel.moveChatFolder
+import com.newoether.agora.viewmodel.moveConversationToFolder
+import com.newoether.agora.viewmodel.removeConversationFromFolder
+import com.newoether.agora.viewmodel.setChatFolderPinned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 internal val DrawerEdgeFadeTolerance = 2.dp
 
@@ -118,16 +139,6 @@ private val DrawerListTopInset = DrawerHeaderBarHeight + 8.dp
 
 /** Tasks / Remote / New Chat own the first list row, so every list index moves by this much. */
 private const val DrawerActionRows = 1
-
-internal fun drawerConversationKeys(conversations: List<ChatConversation>): List<String> {
-    val (pinned, ordinary) = conversations.partition { it.isPinned }
-    return buildList {
-        if (pinned.isNotEmpty()) add("section:pinned")
-        pinned.forEach { add("conversation:${it.id}") }
-        if (pinned.isNotEmpty() && ordinary.isNotEmpty()) add("section:conversations")
-        ordinary.forEach { add("conversation:${it.id}") }
-    }
-}
 
 internal fun isDrawerListAtTop(
     firstVisibleItemIndex: Int,
@@ -155,6 +166,10 @@ internal fun isDrawerListAtBottom(
  * per-item context menu, and the settings button. Reads its own flows from [viewModel];
  * shared host state (drawer slide progress, settings-button position, dialog requests) is
  * written back through callbacks so [ChatApp] keeps owning it.
+ *
+ * Folder rows and loose conversations share one list: pinned entries first in pin order, then
+ * folders and chats interleaved by activity. A folder's activity is its newest chat unless a
+ * manual drag stored an anchor.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -171,8 +186,10 @@ internal fun ChatDrawerContent(
     onOpenRemote: () -> Unit,
     onRequestRename: (String, String) -> Unit,
     onRequestDelete: (String) -> Unit,
+    onRequestNewFolder: () -> Unit,
+    onRequestRenameFolder: (String, String) -> Unit,
+    onRequestDeleteFolder: (String) -> Unit,
 ) {
-    val haptics = LocalAgoraHaptics.current
     val motionPolicy = LocalAgoraMotionPolicy.current
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
@@ -180,7 +197,13 @@ internal fun ChatDrawerContent(
 
     val conversationList by viewModel.conversations.collectAsState()
     val conversations = conversationList.orEmpty()
-    val conversationKeys = remember(conversations) { drawerConversationKeys(conversations) }
+    val folderList by viewModel.folders.collectAsState()
+    val folders = folderList.orEmpty()
+    var expandedFolderIds by remember { mutableStateOf(emptySet<String>()) }
+    val entries = remember(folders, conversations, expandedFolderIds) {
+        buildDrawerEntries(folders, conversations, expandedFolderIds)
+    }
+    val entryKeys = remember(entries) { drawerEntryKeys(entries) }
     val conversationsByKey = remember(conversations) {
         conversations.associateBy { "conversation:${it.id}" }
     }
@@ -194,10 +217,40 @@ internal fun ChatDrawerContent(
     val drawerInteractions by viewModel.drawerInteractions.collectAsState()
     val customProviders by viewModel.settings.customProviders.collectAsState()
     val search = rememberDrawerSearchState(viewModel)
+    val dragState = rememberDrawerDragState()
+    var drawerOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    // Opening a chat that lives in a collapsed folder must reveal it.
+    LaunchedEffect(drawerConversationId, folders, conversations) {
+        val folderId = conversations.firstOrNull { it.id == drawerConversationId }?.folderId
+            ?: return@LaunchedEffect
+        if (folderId in folders.map { it.id } && folderId !in expandedFolderIds) {
+            expandedFolderIds = expandedFolderIds + folderId
+        }
+    }
 
     // What the sheet actually paints: surface raised by its tonal elevation. The header gradient uses
     // the same value, so its solid end matches the list background without changing the drawer tone.
     val drawerSurface = MaterialTheme.colorScheme.surfaceColorAtElevation(DrawerTonalElevation)
+
+    fun finishDrop(drop: DrawerDrop) {
+        when (drop) {
+            is DrawerDrop.ConversationOnFolder -> {
+                viewModel.moveConversationToFolder(drop.conversationId, drop.folderId)
+                expandedFolderIds = expandedFolderIds + drop.folderId
+            }
+
+            is DrawerDrop.FolderReorder -> {
+                val anchor = folderDropAnchor(
+                    entries = entries,
+                    draggedFolderId = drop.folderId,
+                    targetFolderId = drop.targetFolderId,
+                    placeAfterTarget = drop.afterTarget,
+                )
+                if (anchor != null) viewModel.moveChatFolder(drop.folderId, anchor)
+            }
+        }
+    }
 
     ModalDrawerSheet(
         drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
@@ -213,8 +266,7 @@ internal fun ChatDrawerContent(
         val searchListState = rememberLazyListState()
         val activeListState = if (search.isActive) searchListState else conversationListState
         val edgeFadeTolerancePx = with(density) { DrawerEdgeFadeTolerance.roundToPx() }
-        val latestConversations by rememberUpdatedState(conversations)
-        val latestConversationKeys by rememberUpdatedState(conversationKeys)
+        val latestEntries by rememberUpdatedState(entries)
         val latestMotionPolicy by rememberUpdatedState(motionPolicy)
         val submittingConversationIds by viewModel.conversationComposerSubmission
             .activeOwnerIds
@@ -222,28 +274,27 @@ internal fun ChatDrawerContent(
         LaunchedEffect(viewModel, conversationListState) {
             viewModel.firstMessageCommitted.collect { conversationId ->
                 if (viewModel.currentConversationId.value != conversationId) return@collect
-                snapshotFlow {
-                    val currentConversations = latestConversations
-                    currentConversations.firstOrNull()?.id == conversationId &&
+                val key = "conversation:$conversationId"
+                val entryIndex = snapshotFlow {
+                    val currentEntries = latestEntries
+                    val index = currentEntries.indexOfFirst { it.key == key }
+                    val ready = index >= 0 &&
                         conversationListState.layoutInfo.totalItemsCount ==
-                            latestConversationKeys.size + DrawerActionRows
-                }.first { ready -> ready }
+                            currentEntries.size + DrawerActionRows
+                    if (ready) index else -1
+                }.first { it >= 0 }
                 if (viewModel.currentConversationId.value != conversationId) return@collect
                 if (latestMotionPolicy.allowProgrammaticScrollMotion) {
-                    conversationListState.animateToAbsoluteTop(
-                        estimatedItemSizePx = with(density) { 44.dp.toPx() },
-                        minimumStepPx = with(density) { 2.dp.toPx() },
-                        feedbackSpec = SendFeedbackScrollSpec,
-                    )
+                    conversationListState.animateScrollToItem(entryIndex + DrawerActionRows)
                 } else {
-                    conversationListState.scrollToItem(0)
+                    conversationListState.scrollToItem(entryIndex + DrawerActionRows)
                 }
             }
         }
         val requestPinScroll = rememberDrawerPinScroll(
             listState = conversationListState,
             conversations = conversations,
-            itemCount = conversationKeys.size + DrawerActionRows,
+            itemCount = entries.size + DrawerActionRows,
             searchActive = search.isActive,
         )
         SideEffect {
@@ -252,14 +303,14 @@ internal fun ChatDrawerContent(
                 .firstOrNull { it.index == firstVisibleIndex }
                 ?.key
                 ?.toString()
-            val indexedConversationId = conversationKeys.getOrNull(firstVisibleIndex - DrawerActionRows)
+            val indexedConversationId = entryKeys.getOrNull(firstVisibleIndex - DrawerActionRows)
             if (
                 !search.isActive &&
-                conversationListState.layoutInfo.totalItemsCount == conversationKeys.size + DrawerActionRows &&
+                conversationListState.layoutInfo.totalItemsCount == entries.size + DrawerActionRows &&
                 firstVisibleConversationId != null &&
                 indexedConversationId != null &&
                 indexedConversationId != firstVisibleConversationId &&
-                firstVisibleConversationId in conversationKeys
+                firstVisibleConversationId in entryKeys
             ) {
                 conversationListState.requestScrollToItem(
                     firstVisibleIndex,
@@ -296,6 +347,7 @@ internal fun ChatDrawerContent(
             modifier = Modifier
                 .fillMaxHeight()
                 .imePadding()
+                .onGloballyPositioned { drawerOrigin = it.positionInWindow() }
         ) {
         Column(
             modifier = Modifier
@@ -327,306 +379,222 @@ internal fun ChatDrawerContent(
                                 LazyColumn(
                                     state = conversationListState,
                                     contentPadding = PaddingValues(top = DrawerListTopInset),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalEdgeFade(
-                                        edgeFadeDp = 40f,
-                                        topWeight = stw,
-                                        bottomWeight = sbw,
-                                    ),
-                            ) {
-                                item(key = "drawer:actions", contentType = "actions") {
-                                    DrawerPrimaryActions(
-                                        isSwitching = isSwitching,
-                                        onTasks = {
-                                            focusManager.clearFocus()
-                                            onOpenTasks()
-                                            scope.launch { onRequestClose() }
-                                        },
-                                        onRemote = {
-                                            focusManager.clearFocus()
-                                            onOpenRemote()
-                                            scope.launch { onRequestClose() }
-                                        },
-                                        onNewChat = {
-                                            if (!isSwitching) {
-                                                viewModel.createNewChat()
-                                                scope.launch {
-                                                    onRequestClose()
-                                                    inputFocusRequester.requestFocus()
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                                items(
-                                    conversationKeys,
-                                    key = { it },
-                                ) { key ->
-                                    if (key.startsWith("section:")) {
-                                        Text(
-                                            stringResource(if (key == "section:pinned") {
-                                                R.string.pinned_conversations
-                                            } else {
-                                                R.string.conversations
-                                            }),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier
-                                                // Extra top space separates Conversations from the Pinned group.
-                                                .padding(
-                                                    start = 16.dp,
-                                                    end = 16.dp,
-                                                    top = if (key == "section:pinned") 8.dp else 12.dp,
-                                                    bottom = 8.dp,
-                                                )
-                                                .semantics { heading() },
-                                        )
-                                        return@items
-                                    }
-                                    val conversation = conversationsByKey.getValue(key)
-                                    val isSelected = conversation.id == drawerConversationId
-                                    val visibleConversationTitle = replaceCustomProviderIdsForDisplay(
-                                        conversation.title,
-                                        customProviders,
-                                    )
-                                    val isGenerating = conversation.id in generatingConversationIds
-                                    val indicator = resolveDrawerConversationIndicator(
-                                        isGenerating = isGenerating,
-                                        isSelected = isSelected,
-                                        hasUnreadGeneration = conversation.hasUnreadGeneration,
-                                        interaction = drawerInteractions.drawerInteraction(conversation.id),
-                                    )
-                                    val menuEnabled = !isSwitching
-                                    val deleteEnabled = menuEnabled &&
-                                        conversation.id !in submittingConversationIds
-                                    var showMenu by remember { mutableStateOf(false) }
-                                    var pressOffset by remember { mutableStateOf(DpOffset.Zero) }
-                                    var lastPosition by remember {
-                                        mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
-                                    }
-                                    val density = LocalDensity.current
-                                    val selectionContainerColor by animateColorAsState(
-                                        targetValue = if (isSelected) {
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                        animationSpec = tween(durationMillis = 250),
-                                        label = "drawerConversationSelectionContainer",
-                                    )
-                                    val selectionContentColor by animateColorAsState(
-                                        targetValue = if (isSelected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        animationSpec = tween(durationMillis = 250),
-                                        label = "drawerConversationSelectionContent",
-                                    )
-                                    val selectionIndicatorColor by animateColorAsState(
-                                        targetValue = if (isSelected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        },
-                                        animationSpec = tween(durationMillis = 250),
-                                        label = "drawerConversationSelectionIndicator",
-                                    )
-
-                                    Box(
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = null,
-                                            placementSpec = if (
-                                                motionPolicy.allowSpatialTransitions
-                                            ) {
-                                                tween(400)
-                                            } else {
-                                                null
-                                            },
-                                            fadeOutSpec = tween(180),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalEdgeFade(
+                                            edgeFadeDp = 40f,
+                                            topWeight = stw,
+                                            bottomWeight = sbw,
                                         ),
-                                    ) {
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(44.dp)
-                                                .padding(vertical = 2.dp)
-                                                .clip(CircleShape)
-                                                .pointerInput(showMenu) {
-                                                    if (!showMenu) {
-                                                        awaitPointerEventScope {
-                                                            while (true) {
-                                                                val event = awaitPointerEvent(
-                                                                    PointerEventPass.Initial,
-                                                                )
-                                                                lastPosition =
-                                                                    event.changes.first().position
-                                                            }
-                                                        }
+                                ) {
+                                    item(key = "drawer:actions", contentType = "actions") {
+                                        DrawerPrimaryActions(
+                                            isSwitching = isSwitching,
+                                            onTasks = {
+                                                focusManager.clearFocus()
+                                                onOpenTasks()
+                                                scope.launch { onRequestClose() }
+                                            },
+                                            onRemote = {
+                                                focusManager.clearFocus()
+                                                onOpenRemote()
+                                                scope.launch { onRequestClose() }
+                                            },
+                                            onNewChat = {
+                                                if (!isSwitching) {
+                                                    viewModel.createNewChat()
+                                                    scope.launch {
+                                                        onRequestClose()
+                                                        inputFocusRequester.requestFocus()
                                                     }
                                                 }
-                                                .combinedClickable(
-                                                    enabled = !isSwitching,
-                                                    hapticFeedbackEnabled = false,
-                                                    onClick = {
-                                                        if (!isSelected) viewModel.selectConversation(conversation.id)
-                                                        scope.launch {
-                                                            onRequestClose()
-                                                        }
-                                                    },
-                                                    onLongClick = {
-                                                        haptics.longPress()
-                                                        pressOffset = with(density) {
-                                                            val x = lastPosition.x
-                                                                .toDp()
-                                                                .coerceIn(16.dp, 200.dp)
-                                                            DpOffset(
-                                                                x,
-                                                                lastPosition.y.toDp() - 28.dp,
-                                                            )
-                                                        }
-                                                        showMenu = true
-                                                    }
-                                                ),
-                                            color = selectionContainerColor,
-                                            shape = CircleShape
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 16.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Crossfade(
-                                                    targetState = visibleConversationTitle,
-                                                    animationSpec = tween(
-                                                        durationMillis = 200,
-                                                        easing = FastOutSlowInEasing,
+                                            },
+                                        )
+                                    }
+                                    items(
+                                        entries,
+                                        key = { it.key },
+                                        contentType = { entry ->
+                                            when (entry) {
+                                                is DrawerEntry.Section -> "section"
+                                                is DrawerEntry.FolderEntry -> "folder"
+                                                is DrawerEntry.ConversationEntry -> "conversation"
+                                                is DrawerEntry.FolderChatEntry -> "folder-conversation"
+                                            }
+                                        },
+                                    ) { entry ->
+                                        when (entry) {
+                                            is DrawerEntry.Section -> DrawerSectionHeader(
+                                                pinned = entry.pinned,
+                                                onAddFolder = {
+                                                    focusManager.clearFocus()
+                                                    onRequestNewFolder()
+                                                },
+                                            )
+
+                                            is DrawerEntry.FolderEntry -> {
+                                                val folder = entry.group.folder
+                                                Box(
+                                                    modifier = Modifier.animateItem(
+                                                        fadeInSpec = null,
+                                                        placementSpec = if (
+                                                            motionPolicy.allowSpatialTransitions
+                                                        ) {
+                                                            tween(400)
+                                                        } else {
+                                                            null
+                                                        },
+                                                        fadeOutSpec = tween(180),
                                                     ),
-                                                    modifier = Modifier.weight(1f),
-                                                    label = "DrawerConversationTitleCrossfade",
-                                                ) { title ->
-                                                    Text(
-                                                        text = title,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        color = selectionContentColor,
+                                                ) {
+                                                    DrawerFolderRow(
+                                                        group = entry.group,
+                                                        expanded = entry.expanded,
+                                                        dragState = dragState,
+                                                        onDragDrop = ::finishDrop,
+                                                        onToggleExpand = {
+                                                            expandedFolderIds =
+                                                                if (entry.expanded) {
+                                                                    expandedFolderIds - folder.id
+                                                                } else {
+                                                                    expandedFolderIds + folder.id
+                                                                }
+                                                        },
+                                                        onTogglePin = {
+                                                            viewModel.setChatFolderPinned(
+                                                                folder.id, !folder.isPinned,
+                                                            )
+                                                        },
+                                                        onRename = {
+                                                            onRequestRenameFolder(folder.id, folder.name)
+                                                        },
+                                                        onDelete = {
+                                                            onRequestDeleteFolder(folder.id)
+                                                        },
                                                     )
                                                 }
-                                                Spacer(modifier = Modifier.width(8.dp))
+                                            }
+
+                                            is DrawerEntry.FolderChatEntry -> {
+                                                val conversation = entry.conversation
                                                 Box(
-                                                    modifier = Modifier.size(18.dp),
-                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.animateItem(
+                                                        fadeInSpec = null,
+                                                        placementSpec = if (
+                                                            motionPolicy.allowSpatialTransitions
+                                                        ) {
+                                                            tween(400)
+                                                        } else {
+                                                            null
+                                                        },
+                                                        fadeOutSpec = tween(180),
+                                                    ),
                                                 ) {
-                                                    DrawerStatus(indicator, selectionIndicatorColor)
+                                                    DrawerConversationRow(
+                                                        conversation = conversation,
+                                                        inFolder = true,
+                                                        isSelected = conversation.id == drawerConversationId,
+                                                        isGenerating = conversation.id in generatingConversationIds,
+                                                        interaction = drawerInteractions.drawerInteraction(conversation.id),
+                                                        customProviders = customProviders,
+                                                        isSwitching = isSwitching,
+                                                        deleteEnabled = !isSwitching &&
+                                                            conversation.id !in submittingConversationIds,
+                                                        dragState = dragState,
+                                                        onDragDrop = ::finishDrop,
+                                                        onClick = {
+                                                            if (conversation.id != drawerConversationId) {
+                                                                viewModel.selectConversation(conversation.id)
+                                                            }
+                                                            scope.launch { onRequestClose() }
+                                                        },
+                                                        onTogglePin = {
+                                                            // A chat inside a folder reorders inside that folder; nothing moves out.
+                                                            viewModel.setConversationPinned(
+                                                                conversation.id, !conversation.isPinned,
+                                                            )
+                                                        },
+                                                        onGenerateTitle = {
+                                                            viewModel.generateTitle(conversation.id)
+                                                        },
+                                                        onRename = {
+                                                            onRequestRename(
+                                                                conversation.id,
+                                                                conversation.title,
+                                                            )
+                                                        },
+                                                        onDelete = {
+                                                            onRequestDelete(conversation.id)
+                                                        },
+                                                        onRemoveFromFolder = {
+                                                            viewModel.removeConversationFromFolder(
+                                                                conversation.id,
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            }
+
+                                            is DrawerEntry.ConversationEntry -> {
+                                                val conversation = entry.conversation
+                                                Box(
+                                                    modifier = Modifier.animateItem(
+                                                        fadeInSpec = null,
+                                                        placementSpec = if (
+                                                            motionPolicy.allowSpatialTransitions
+                                                        ) {
+                                                            tween(400)
+                                                        } else {
+                                                            null
+                                                        },
+                                                        fadeOutSpec = tween(180),
+                                                    ),
+                                                ) {
+                                                    DrawerConversationRow(
+                                                        conversation = conversation,
+                                                        inFolder = false,
+                                                        isSelected = conversation.id == drawerConversationId,
+                                                        isGenerating = conversation.id in generatingConversationIds,
+                                                        interaction = drawerInteractions.drawerInteraction(conversation.id),
+                                                        customProviders = customProviders,
+                                                        isSwitching = isSwitching,
+                                                        deleteEnabled = !isSwitching &&
+                                                            conversation.id !in submittingConversationIds,
+                                                        dragState = dragState,
+                                                        onDragDrop = ::finishDrop,
+                                                        onClick = {
+                                                            if (conversation.id != drawerConversationId) {
+                                                                viewModel.selectConversation(conversation.id)
+                                                            }
+                                                            scope.launch { onRequestClose() }
+                                                        },
+                                                        onTogglePin = {
+                                                            if (!conversation.isPinned) {
+                                                                requestPinScroll(conversation.id)
+                                                            }
+                                                            viewModel.setConversationPinned(
+                                                                conversation.id, !conversation.isPinned,
+                                                            )
+                                                        },
+                                                        onGenerateTitle = {
+                                                            viewModel.generateTitle(conversation.id)
+                                                        },
+                                                        onRename = {
+                                                            onRequestRename(
+                                                                conversation.id,
+                                                                conversation.title,
+                                                            )
+                                                        },
+                                                        onDelete = {
+                                                            onRequestDelete(conversation.id)
+                                                        },
+                                                        onRemoveFromFolder = {},
+                                                    )
                                                 }
                                             }
                                         }
-
-                                        AgoraDropdownMenu(
-                                            containerColor =
-                                                MaterialTheme.colorScheme.surfaceContainer,
-                                            tonalElevation = 16.dp,
-                                            expanded = showMenu,
-                                            onDismissRequest = { showMenu = false },
-                                            offset = pressOffset
-                                        ) {
-                                            AgoraDropdownMenuItem(
-                                                text = { Text(stringResource(if (conversation.isPinned) {
-                                                    R.string.unpin_conversation
-                                                } else {
-                                                    R.string.pin_conversation
-                                                })) },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        if (conversation.isPinned) Icons.Outlined.PushPin
-                                                        else Icons.Rounded.PushPin,
-                                                        contentDescription = null,
-                                                    )
-                                                },
-                                                enabled = menuEnabled,
-                                                onClick = {
-                                                    showMenu = false
-                                                    if (!conversation.isPinned) {
-                                                        requestPinScroll(conversation.id)
-                                                    }
-                                                    viewModel.setConversationPinned(
-                                                        conversation.id, !conversation.isPinned,
-                                                    )
-                                                },
-                                            )
-                                            AgoraDropdownMenuItem(
-                                                text = {
-                                                    Text(stringResource(R.string.generate_title))
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Rounded.Refresh,
-                                                        contentDescription = null,
-                                                    )
-                                                },
-                                                enabled = menuEnabled,
-                                                onClick = {
-                                                    showMenu = false
-                                                    viewModel.generateTitle(conversation.id)
-                                                }
-                                            )
-                                            AgoraDropdownMenuItem(
-                                                text = { Text(stringResource(R.string.rename)) },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Rounded.Edit,
-                                                        contentDescription = null,
-                                                    )
-                                                },
-                                                enabled = menuEnabled,
-                                                onClick = {
-                                                    showMenu = false
-                                                    onRequestRename(
-                                                        conversation.id,
-                                                        conversation.title,
-                                                    )
-                                                }
-                                            )
-                                            AgoraDropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        stringResource(R.string.delete),
-                                                        color = if (deleteEnabled) {
-                                                            MaterialTheme.colorScheme.error
-                                                        } else {
-                                                            MaterialTheme.colorScheme.error.copy(
-                                                                alpha = 0.5f,
-                                                            )
-                                                        },
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Rounded.Delete,
-                                                        contentDescription = null,
-                                                        tint = if (deleteEnabled) {
-                                                            MaterialTheme.colorScheme.error
-                                                        } else {
-                                                            MaterialTheme.colorScheme.error.copy(
-                                                                alpha = 0.5f,
-                                                            )
-                                                        },
-                                                    )
-                                                },
-                                                enabled = deleteEnabled,
-                                                onClick = {
-                                                    showMenu = false
-                                                    onRequestDelete(conversation.id)
-                                                }
-                                            )
-                                        }
                                     }
                                 }
-                            }
                             }
 
                             androidx.compose.animation.AnimatedVisibility(
@@ -757,6 +725,31 @@ internal fun ChatDrawerContent(
                         )
                     )
             )
+        }
+        // Ghost of the row being dragged; follows the pointer inside the sheet.
+        if (dragState.isDragging) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .zIndex(4f)
+                    .offset {
+                        IntOffset(
+                            (dragState.pointer.x - drawerOrigin.x).roundToInt() - 16.dp.roundToPx(),
+                            (dragState.pointer.y - drawerOrigin.y).roundToInt() - 22.dp.roundToPx(),
+                        )
+                    },
+            ) {
+                Text(
+                    text = dragState.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
         }
         }
     }

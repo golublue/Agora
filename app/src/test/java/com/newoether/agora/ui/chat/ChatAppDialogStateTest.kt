@@ -97,4 +97,38 @@ class ChatAppDialogStateTest {
         assertFalse(visible.value)
         assertFalse(state.manualCompactVisible)
     }
+
+    @Test
+    fun `folder delete starts without deleting chats and blocks duplicate confirms`() {
+        val state = ChatAppDialogState(mutableStateOf(false))
+
+        state.requestNewFolder()
+        assertTrue(state.newFolderVisible)
+        state.dismissNewFolder()
+        assertFalse(state.newFolderVisible)
+
+        state.requestRenameFolder("folder", "Old name")
+        assertEquals("folder", state.renameFolderId)
+        assertEquals("Old name", state.renameFolderInitialName)
+        state.dismissRenameFolder()
+        assertNull(state.renameFolderId)
+
+        state.requestDeleteFolder("folder")
+        assertEquals("folder", state.deleteFolderId)
+        assertFalse("Deleting the chats must stay opt-in", state.deleteFolderWithChats)
+        assertTrue(state.beginDeleteFolder("folder"))
+        assertFalse(state.beginDeleteFolder("folder"))
+
+        state.setDeleteFolderWithChats(true)
+        assertFalse("Pending state is immutable", state.deleteFolderWithChats)
+        state.dismissDeleteFolder()
+        assertEquals("folder", state.deleteFolderId)
+
+        state.completeDeleteFolder("folder")
+        assertNull(state.deleteFolderId)
+        assertFalse(state.deleteFolderWithChats)
+
+        state.requestDeleteFolder("next")
+        assertFalse(state.deleteFolderWithChats)
+    }
 }

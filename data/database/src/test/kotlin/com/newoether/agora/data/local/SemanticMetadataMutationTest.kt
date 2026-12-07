@@ -50,7 +50,7 @@ class SemanticMetadataMutationTest {
         statements.clear()
         dao.upsertMessage(original.copy(text = "x".repeat(8000) + "different suffix"))
         dao.updateConversationTitle("a", "changed title", 4)
-        dao.setConversationPinned("a", true, 5)
+        dao.setConversationPinned("a", true, 5, 5)
         dao.updateDraft("a", "draft", null, 6)
         dao.insertMessage(message("a", "tool_call", "synthetic body"))
         dao.insertMessage(message("a", "placeholder", ""))

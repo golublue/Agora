@@ -46,6 +46,7 @@ internal data class NativeExportChatEntity(
     val createdAt: Long? = null,
     val dataChangedAt: Long = 0L,
     val isPinned: Boolean = false,
+    val pinnedAt: Long = 0L,
     val parentConversationId: String? = null,
     val subagentResultJson: String? = null,
     val subagentResultId: String? = null,

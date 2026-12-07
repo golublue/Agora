@@ -231,8 +231,14 @@ data class ChatConversation(
     val graduated: Boolean = false,
     val hasUnreadGeneration: Boolean = false,
     val isPinned: Boolean = false,
+    /** When the conversation was pinned; pinned rows never reorder because of new messages. */
+    val pinnedAt: Long = 0L,
     val selectedBranchesJson: String? = null,
     val parentConversationId: String? = null,
+    /** Drawn inside this folder instead of the loose conversation list; null = unsorted. */
+    val folderId: String? = null,
+    /** Drawer recency key and folder activity source. */
+    val lastUpdated: Long = 0L,
 )
 
 fun ChatMessage.isContextCompact(): Boolean =

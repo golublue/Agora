@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +48,118 @@ import com.newoether.agora.viewmodel.SessionToolCatalog
 import com.newoether.agora.tool.SessionToolGroup
 import com.newoether.agora.ui.common.LocalAgoraHaptics
 import kotlinx.coroutines.launch
+
+/** Folder create/rename dialog. */
+@Composable
+internal fun ChatFolderNameDialog(
+    title: String,
+    initialName: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        modifier = Modifier.clearFocusOnTap(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                placeholder = { Text(stringResource(R.string.folder_name)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(name.trim()) },
+                enabled = name.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+/**
+ * Delete-folder confirmation. Deleting the chats too is opt-in and starts unchecked, so the safe
+ * action (return chats to the unsorted list) is the default.
+ */
+@Composable
+internal fun ChatFolderDeleteDialog(
+    pending: Boolean,
+    failed: Boolean,
+    deleteChats: Boolean,
+    onDeleteChatsChange: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = !pending,
+            dismissOnClickOutside = !pending,
+        ),
+        title = { Text(stringResource(R.string.delete_folder), fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(stringResource(R.string.delete_folder_confirm))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = deleteChats,
+                        onCheckedChange = onDeleteChatsChange,
+                        enabled = !pending,
+                    )
+                    Text(
+                        text = stringResource(R.string.delete_folder_chats_checkbox),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                if (pending) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp),
+                    )
+                }
+                if (failed) {
+                    Text(
+                        text = stringResource(R.string.tool_state_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !pending) {
+                Text(
+                    stringResource(R.string.delete),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !pending) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
 
 /** Rename-conversation dialog. Owns its own editable text, seeded from [initialName]. */
 @Composable

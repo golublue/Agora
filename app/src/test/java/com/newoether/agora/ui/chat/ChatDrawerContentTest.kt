@@ -19,6 +19,7 @@ import com.newoether.agora.ui.chat.search.DrawerSearchBar
 import com.newoether.agora.ui.motion.AgoraMotionPolicy
 import com.newoether.agora.ui.motion.LocalAgoraMotionPolicy
 import com.newoether.agora.model.ChatConversation
+import com.newoether.agora.model.ChatFolder
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -270,7 +271,7 @@ class ChatDrawerContentTest {
             it.parentFile
         }.first { File(it, "app/src/main/java").isDirectory }
         val source = File(root,
-            "app/src/main/java/com/newoether/agora/ui/chat/ChatDrawerContent.kt").readText()
+            "app/src/main/java/com/newoether/agora/ui/chat/DrawerConversationRow.kt").readText()
 
         listOf(
             "drawerConversationSelectionContainer",
@@ -324,12 +325,19 @@ class ChatDrawerContentTest {
 
     @Test
     fun pinnedSectionPrecedesOrdinaryConversationsWithoutDuplicates() {
-        val keys = drawerConversationKeys(
-            listOf(
-                ChatConversation(id = "a", title = "A"),
-                ChatConversation(id = "b", title = "B", isPinned = true),
-                ChatConversation(id = "c", title = "C"),
-                ChatConversation(id = "d", title = "D", isPinned = true),
+        val keys = drawerEntryKeys(
+            buildDrawerEntries(
+                folders = listOf(
+                    ChatFolder(id = "f1", name = "F1", createdAt = 10),
+                ),
+                conversations = listOf(
+                    ChatConversation(id = "a", title = "A", lastUpdated = 40),
+                    ChatConversation(id = "b", title = "B", isPinned = true, pinnedAt = 70),
+                    ChatConversation(id = "c", title = "C", lastUpdated = 30),
+                    ChatConversation(id = "d", title = "D", isPinned = true, pinnedAt = 60),
+                    ChatConversation(id = "e", title = "E", folderId = "f1", lastUpdated = 35),
+                ),
+                expandedFolderIds = emptySet(),
             ),
         )
         assertEquals(
@@ -339,6 +347,7 @@ class ChatDrawerContentTest {
                 "conversation:d",
                 "section:conversations",
                 "conversation:a",
+                "folder:f1",
                 "conversation:c",
             ),
             keys,
@@ -346,27 +355,145 @@ class ChatDrawerContentTest {
     }
 
     @Test
-    fun emptyPinnedSectionAndLoneHeadingsAreHidden() {
+    fun emptyPinnedSectionIsHiddenButConversationHeaderStays() {
         assertEquals(
-            listOf("conversation:a", "conversation:b"),
-            drawerConversationKeys(
-                listOf(ChatConversation(id = "a", title = "A"), ChatConversation(id = "b", title = "B")),
+            listOf("section:conversations", "conversation:a", "conversation:b"),
+            drawerEntryKeys(
+                buildDrawerEntries(
+                    folders = emptyList(),
+                    conversations = listOf(
+                        ChatConversation(id = "a", title = "A"),
+                        ChatConversation(id = "b", title = "B"),
+                    ),
+                    expandedFolderIds = emptySet(),
+                ),
             ),
         )
         assertEquals(
-            listOf("section:pinned", "conversation:a"),
-            drawerConversationKeys(listOf(ChatConversation(id = "a", title = "A", isPinned = true))),
+            listOf("section:pinned", "conversation:a", "section:conversations"),
+            drawerEntryKeys(
+                buildDrawerEntries(
+                    folders = emptyList(),
+                    conversations = listOf(
+                        ChatConversation(id = "a", title = "A", isPinned = true),
+                    ),
+                    expandedFolderIds = emptySet(),
+                ),
+            ),
         )
-        assertEquals(emptyList<String>(), drawerConversationKeys(emptyList()))
     }
+
+    @Test
+    fun folderOrderFollowsItsNewestChatUntilAnAnchorIsSet() {
+        val folders = listOf(
+            ChatFolder(id = "young", name = "Young", createdAt = 1),
+            ChatFolder(id = "old", name = "Old", createdAt = 2),
+            ChatFolder(id = "empty", name = "Empty", createdAt = 3),
+        )
+        val conversations = listOf(
+            ChatConversation(id = "y", title = "Y", folderId = "young", lastUpdated = 900),
+            ChatConversation(id = "o", title = "O", folderId = "old", lastUpdated = 100),
+            ChatConversation(id = "loose", title = "Loose", lastUpdated = 500),
+        )
+        assertEquals(
+            listOf(
+                "section:conversations",
+                "folder:young",
+                "conversation:loose",
+                "folder:old",
+                "folder:empty",
+            ),
+            drawerEntryKeys(buildDrawerEntries(folders, conversations, emptySet())),
+        )
+
+        val anchored = folders.map { if (it.id == "old") it.copy(positionAnchor = 950.0) else it }
+        assertEquals(
+            listOf(
+                "section:conversations",
+                "folder:old",
+                "folder:young",
+                "conversation:loose",
+                "folder:empty",
+            ),
+            drawerEntryKeys(buildDrawerEntries(anchored, conversations, emptySet())),
+        )
+    }
+
+    @Test
+    fun pinnedFolderKeepsItsPlaceAboveRecency() {
+        val folders = listOf(
+            ChatFolder(id = "pinned", name = "Pinned", isPinned = true, pinnedAt = 5, createdAt = 1),
+            ChatFolder(id = "fresh", name = "Fresh", createdAt = 2),
+        )
+        val conversations = listOf(
+            ChatConversation(id = "hot", title = "Hot", lastUpdated = 10_000),
+            ChatConversation(id = "inFresh", title = "In", folderId = "fresh", lastUpdated = 20_000),
+        )
+        assertEquals(
+            listOf(
+                "section:pinned",
+                "folder:pinned",
+                "section:conversations",
+                "folder:fresh",
+                "conversation:hot",
+            ),
+            drawerEntryKeys(buildDrawerEntries(folders, conversations, emptySet())),
+        )
+    }
+
+    @Test
+    fun expandedFolderListsOnlyItsOwnChats() {
+        val folders = listOf(ChatFolder(id = "f", name = "F", createdAt = 10))
+        val conversations = listOf(
+            ChatConversation(id = "a", title = "A", folderId = "f", lastUpdated = 20),
+            ChatConversation(id = "b", title = "B", folderId = "f", lastUpdated = 30),
+            ChatConversation(id = "c", title = "C", lastUpdated = 40),
+        )
+        assertEquals(
+            listOf(
+                "section:conversations",
+                "conversation:c",
+                "folder:f",
+                "conversation:b",
+                "conversation:a",
+            ),
+            drawerEntryKeys(buildDrawerEntries(folders, conversations, setOf("f"))),
+        )
+    }
+
+    @Test
+    fun folderDragComputesAnAnchorBetweenNeighboursAndRefusesPinCrossing() {
+        val folders = listOf(
+            ChatFolder(id = "top", name = "Top", createdAt = 1),
+            ChatFolder(id = "mid", name = "Mid", createdAt = 2),
+            ChatFolder(id = "pinned", name = "Pinned", isPinned = true, pinnedAt = 99, createdAt = 3),
+        )
+        val conversations = listOf(
+            ChatConversation(id = "t", title = "T", folderId = "top", lastUpdated = 300),
+            ChatConversation(id = "m", title = "M", folderId = "mid", lastUpdated = 200),
+        )
+        val entries = buildDrawerEntries(folders, conversations, emptySet())
+        // Dropping "mid" before "top" makes it the first ordinary folder.
+        assertEquals(301.0, folderDropAnchor(entries, "mid", "top", placeAfterTarget = false))
+        // Dropping "top" after "mid" makes it the last ordinary folder.
+        assertEquals(199.0, folderDropAnchor(entries, "top", "mid", placeAfterTarget = true))
+        // A folder cannot be dropped across the pinned boundary.
+        assertEquals(null, folderDropAnchor(entries, "mid", "pinned", placeAfterTarget = true))
+    }
+
 
     @Test
     fun drawerMenuTogglesPinWithLocalizedLabels() {
         val root = generateSequence(File(requireNotNull(System.getProperty("user.dir"))).absoluteFile) {
             it.parentFile
         }.first { File(it, "app/src/main/java").isDirectory }
-        val source = File(root,
-            "app/src/main/java/com/newoether/agora/ui/chat/ChatDrawerContent.kt").readText()
+        val source = listOf(
+            "ChatDrawerContent.kt",
+            "DrawerConversationRow.kt",
+            "DrawerSectionHeader.kt",
+        ).joinToString("\n") { name ->
+            File(root, "app/src/main/java/com/newoether/agora/ui/chat/$name").readText()
+        }
         assertTrue(source.contains("R.string.unpin_conversation"))
         assertTrue(source.contains("R.string.pin_conversation"))
         assertTrue(source.contains("R.string.pinned_conversations"))

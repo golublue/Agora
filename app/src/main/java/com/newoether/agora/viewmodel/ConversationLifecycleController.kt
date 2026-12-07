@@ -46,6 +46,105 @@ internal class ConversationLifecycleController(
         }
     }
 
+    // ── Drawer folders ────────────────────────────────────────
+
+    fun createFolder(name: String, onCreated: (String) -> Unit = {}) {
+        scope.launch(ioDispatcher) {
+            runCatching { conversations.folderStore.createFolder(name) }.onSuccess { id ->
+                withContext(NonCancellable + mainDispatcher) { onCreated(id) }
+            }
+        }
+    }
+
+    fun renameFolder(folderId: String, name: String) {
+        scope.launch(ioDispatcher) {
+            conversations.folderStore.renameFolder(folderId, name)
+        }
+    }
+
+    fun setFolderPinned(folderId: String, pinned: Boolean) {
+        scope.launch(ioDispatcher) {
+            conversations.folderStore.setFolderPinned(folderId, pinned)
+        }
+    }
+
+    /** [anchor] is the drawer position picked by a drag; null restores recency ordering. */
+    fun moveFolder(folderId: String, anchor: Double?) {
+        scope.launch(ioDispatcher) {
+            conversations.folderStore.setFolderPositionAnchor(folderId, anchor)
+        }
+    }
+
+    fun moveConversationToFolder(conversationId: String, folderId: String?) {
+        scope.launch(ioDispatcher) {
+            conversations.folderStore.setConversationFolder(conversationId, folderId)
+        }
+    }
+
+    /**
+     * Deletes a folder. Chats are detached back into the unsorted list unless [deleteChats] is set,
+     * in which case each chat goes through the same durable deletion (stop work, lock, cascade) as
+     * an individual delete. A viewer of a deleted chat settles to its parent or New Chat.
+     */
+    fun deleteFolder(
+        origin: ChatClient,
+        folderId: String,
+        deleteChats: Boolean,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        scope.launch(ioDispatcher) {
+            val viewers = mutableListOf<DeletedViewer>()
+            var deleted = false
+            try {
+                val conversationIds = conversations.folderStore.getConversationIdsInFolder(folderId)
+                if (deleteChats) {
+                    for (conversationId in conversationIds) {
+                        stopLoop(conversationId)
+                        runCatching { stopGeneration(conversationId, origin) }
+                        val parentConversationId =
+                            conversations.getConversation(conversationId)?.parentConversationId
+                        val locked = tryWithConversationLock(conversationId) {
+                            if (clients.isSubmissionFrozen(conversationId)) {
+                                // Never drop a chat that is still accepting a submission; it just
+                                // returns to the unsorted list with the rest of the folder's chats.
+                                conversations.folderStore.setConversationFolder(conversationId, null)
+                                return@tryWithConversationLock
+                            }
+                            viewers += clients.showing(conversationId).map { viewer ->
+                                DeletedViewer(viewer, conversationId, parentConversationId)
+                            }
+                            conversations.deleteConversation(conversationId)
+                        }
+                        if (!locked) {
+                            // Keep the chat usable rather than dropping it without its cleanup.
+                            conversations.folderStore.setConversationFolder(conversationId, null)
+                        }
+                    }
+                } else {
+                    conversations.folderStore.detachConversationsFromFolder(folderId)
+                }
+                deleted = conversations.folderStore.deleteFolderRow(folderId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                runCatching {
+                    DebugLog.e("ConversationLifecycle", "Failed to delete folder $folderId", error)
+                }
+            } finally {
+                withContext(NonCancellable + mainDispatcher) {
+                    viewers.forEach { viewer ->
+                        if (viewer.client !== origin) viewer.client.showSnackbar(deletedElsewhereText())
+                        viewer.client.settleDeletedConversation(
+                            viewer.conversationId,
+                            viewer.parentConversationId,
+                        )
+                    }
+                    onResult(deleted)
+                }
+            }
+        }
+    }
+
     fun delete(
         origin: ChatClient,
         conversationId: String,

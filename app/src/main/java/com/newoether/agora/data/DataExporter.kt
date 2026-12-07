@@ -59,7 +59,6 @@ class DataExporter(
                 entries.find { it.manifestKey == key }
         }
     }
-
     @Serializable
     private data class ExportManifest(
         @SerialName("agora_export_version") val version: Int,
@@ -79,6 +78,7 @@ class DataExporter(
         val createdAt: Long? = null,
         val dataChangedAt: Long = 0L,
         val isPinned: Boolean = false,
+        val pinnedAt: Long = 0L,
         val parentConversationId: String? = null,
         val subagentResultJson: String? = null,
         val subagentResultId: String? = null,
@@ -96,7 +96,6 @@ class DataExporter(
         val draftAttachments: String? = null,
         val conversationSettings: ConversationSettings? = null,
     )
-
     @Serializable
     private data class ExportRunEntity(
         val id: String,
@@ -111,7 +110,6 @@ class DataExporter(
         val currentPass: Int = 0,
         val legacyAmbiguous: Boolean = false,
     )
-
     @Serializable
     private data class ExportTaskEntity(
         val id: String,
@@ -288,6 +286,7 @@ class DataExporter(
                                         createdAt = conversation.createdAt,
                                         dataChangedAt = conversation.dataChangedAt,
                                         isPinned = conversation.isPinned,
+                                        pinnedAt = conversation.pinnedAt,
                                         parentConversationId = conversation.parentConversationId,
                                         subagentResultJson = conversation.subagentResultJson,
                                         subagentResultId = conversation.subagentResultId,

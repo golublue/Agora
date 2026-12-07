@@ -40,7 +40,7 @@ class DrawerPinScrollTest {
         lateinit var requestPinScroll: (String) -> Unit
         compose.setContent {
             state = rememberLazyListState()
-            val keys = drawerConversationKeys(conversations)
+            val keys = drawerEntryKeys(buildDrawerEntries(emptyList(), conversations, emptySet()))
             requestPinScroll = rememberDrawerPinScroll(state, conversations, keys.size, false)
             Box(Modifier.size(300.dp, 400.dp)) {
                 LazyColumn(state = state) {

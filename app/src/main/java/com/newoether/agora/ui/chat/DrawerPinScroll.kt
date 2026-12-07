@@ -42,7 +42,7 @@ internal fun rememberDrawerPinScroll(
         val ready = withTimeoutOrNull(PIN_SCROLL_WAIT_MS) {
             snapshotFlow {
                 latestConversations.any { it.id == pinnedId && it.isPinned } &&
-                    listState.layoutInfo.totalItemsCount == latestItemCount
+                    listState.layoutInfo.totalItemsCount >= latestItemCount
             }.first { it }
         }
         if (ready == true && !latestSearchActive) {

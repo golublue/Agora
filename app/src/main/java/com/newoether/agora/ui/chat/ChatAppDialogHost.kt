@@ -10,10 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.res.stringResource
+import com.newoether.agora.R
 import com.newoether.agora.data.CustomProviderConfig
 import com.newoether.agora.data.replaceCustomProviderIdsForDisplay
 import com.newoether.agora.ui.common.AgoraHaptics
 import com.newoether.agora.viewmodel.ChatViewModel
+import com.newoether.agora.viewmodel.createChatFolder
+import com.newoether.agora.viewmodel.deleteChatFolder
+import com.newoether.agora.viewmodel.renameChatFolder
 import kotlinx.coroutines.launch
 
 internal enum class ChatDeleteDialogPhase {
@@ -33,6 +38,20 @@ internal class ChatAppDialogState internal constructor(
     var deleteConversationId by mutableStateOf<String?>(null)
         private set
     var deleteConversationPhase by mutableStateOf(ChatDeleteDialogPhase.CONFIRM)
+        private set
+    var newFolderVisible by mutableStateOf(false)
+        private set
+    var renameFolderId by mutableStateOf<String?>(null)
+        private set
+    var renameFolderInitialName by mutableStateOf("")
+        private set
+    var deleteFolderId by mutableStateOf<String?>(null)
+        private set
+    var deleteFolderWithChats by mutableStateOf(false)
+        private set
+    var deleteFolderPending by mutableStateOf(false)
+        private set
+    var deleteFolderFailed by mutableStateOf(false)
         private set
     var promptVisible by mutableStateOf(false)
         private set
@@ -89,6 +108,63 @@ internal class ChatAppDialogState internal constructor(
         if (deleteConversationPhase == ChatDeleteDialogPhase.PENDING) return
         deleteConversationId = null
         deleteConversationPhase = ChatDeleteDialogPhase.CONFIRM
+    }
+
+    // ── Folders ──────────────────────────────────────────────
+
+    fun requestNewFolder() {
+        newFolderVisible = true
+    }
+
+    fun dismissNewFolder() {
+        newFolderVisible = false
+    }
+
+    fun requestRenameFolder(folderId: String, initialName: String) {
+        renameFolderId = folderId
+        renameFolderInitialName = initialName
+    }
+
+    fun dismissRenameFolder() {
+        renameFolderId = null
+    }
+
+    fun requestDeleteFolder(folderId: String) {
+        if (deleteFolderPending) return
+        deleteFolderId = folderId
+        deleteFolderWithChats = false
+        deleteFolderFailed = false
+    }
+
+    fun setDeleteFolderWithChats(value: Boolean) {
+        if (deleteFolderPending) return
+        deleteFolderWithChats = value
+    }
+
+    fun beginDeleteFolder(folderId: String): Boolean {
+        if (deleteFolderId != folderId || deleteFolderPending) return false
+        deleteFolderPending = true
+        return true
+    }
+
+    fun completeDeleteFolder(folderId: String) {
+        if (deleteFolderId != folderId) return
+        deleteFolderId = null
+        deleteFolderPending = false
+        deleteFolderWithChats = false
+    }
+
+    fun failDeleteFolder(folderId: String) {
+        if (deleteFolderId != folderId) return
+        deleteFolderPending = false
+        deleteFolderFailed = true
+    }
+
+    fun dismissDeleteFolder() {
+        if (deleteFolderPending) return
+        deleteFolderId = null
+        deleteFolderWithChats = false
+        deleteFolderFailed = false
     }
 
     fun showPrompt() {
@@ -162,6 +238,54 @@ internal fun ChatAppDialogHost(
                 state.dismissRename()
             },
             onDismiss = state::dismissRename,
+        )
+    }
+
+    if (state.newFolderVisible) {
+        ChatFolderNameDialog(
+            title = stringResource(R.string.new_folder),
+            initialName = "",
+            onSave = { name ->
+                if (name.isNotBlank()) viewModel.createChatFolder(name)
+                state.dismissNewFolder()
+            },
+            onDismiss = state::dismissNewFolder,
+        )
+    }
+
+    state.renameFolderId?.let { id ->
+        ChatFolderNameDialog(
+            title = stringResource(R.string.rename_folder),
+            initialName = state.renameFolderInitialName,
+            onSave = { name ->
+                viewModel.renameChatFolder(id, name)
+                state.dismissRenameFolder()
+            },
+            onDismiss = state::dismissRenameFolder,
+        )
+    }
+
+    state.deleteFolderId?.let { id ->
+        ChatFolderDeleteDialog(
+            pending = state.deleteFolderPending,
+            failed = state.deleteFolderFailed,
+            deleteChats = state.deleteFolderWithChats,
+            onDeleteChatsChange = state::setDeleteFolderWithChats,
+            onConfirm = {
+                if (state.beginDeleteFolder(id)) {
+                    viewModel.deleteChatFolder(
+                        id,
+                        state.deleteFolderWithChats,
+                    ) { deleted ->
+                        if (deleted) {
+                            state.completeDeleteFolder(id)
+                        } else {
+                            state.failDeleteFolder(id)
+                        }
+                    }
+                }
+            },
+            onDismiss = state::dismissDeleteFolder,
         )
     }
 

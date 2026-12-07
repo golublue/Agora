@@ -392,6 +392,9 @@ fun ChatApp(
                         dialogState.requestDelete(conversationId)
                     }
                 },
+                onRequestNewFolder = dialogState::requestNewFolder,
+                onRequestRenameFolder = dialogState::requestRenameFolder,
+                onRequestDeleteFolder = dialogState::requestDeleteFolder,
             )
         },
     ) {

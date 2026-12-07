@@ -165,8 +165,14 @@ class ConversationRepository(
     suspend fun updateConversationTitle(id: String, title: String): Boolean =
         chatDao.updateConversationTitle(id, title, System.currentTimeMillis()) == 1
 
-    suspend fun setConversationPinned(id: String, pinned: Boolean): Boolean =
-        chatDao.setConversationPinned(id, pinned, System.currentTimeMillis()) == 1
+    suspend fun setConversationPinned(id: String, pinned: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        return chatDao.setConversationPinned(id, pinned, pinnedAt = if (pinned) now else 0L, at = now) == 1
+    }
+
+    /** Drawer-folder state and commands. */
+    internal val folderStore = ConversationFolderStore(chatDao)
+
     suspend fun updateConversationSystemPrompt(id: String, promptId: String?): Boolean =
         chatDao.updateConversationSystemPrompt(id, promptId, System.currentTimeMillis()) == 1
 

@@ -189,6 +189,7 @@ internal class NativeConversationGraphImporter(
                     createdAt = conversation.createdAt ?: minOf(conversation.lastUpdated,
                         earliestRunTimes[conversation.id] ?: conversation.lastUpdated),
                     isPinned = conversation.isPinned,
+                    pinnedAt = conversation.pinnedAt,
                     parentConversationId = conversation.parentConversationId,
                     subagentResultJson = conversation.subagentResultJson,
                     subagentResultId = conversation.subagentResultId,
@@ -648,6 +649,7 @@ internal class NativeConversationGraphImporter(
                 if (strategy == ImportStrategy.REPLACE) {
                     chatDao.deleteAllLoops()
                     chatDao.deleteAllConversations()
+                    chatDao.deleteAllFolders()
                     chatDao.deleteAllTasks()
                 }
                 headers.tasks.forEach { chatDao.upsertTask(it) }

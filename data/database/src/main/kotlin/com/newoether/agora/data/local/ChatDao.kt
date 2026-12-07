@@ -39,9 +39,10 @@ interface ChatDao :
     ChatMediaReferencesDao,
     ChatTodoDao,
     ChatSubagentDao,
+    ChatFolderDao,
     NewChatPersistDao {
     // Navigation never reads branch payloads; selected-owner observation owns them.
-    @Query("SELECT id, title, systemPromptId, modelId, taskId, origin, graduated, hasUnreadGeneration, isPinned, NULL AS selectedBranchesJson, parentConversationId FROM conversations WHERE taskId IS NULL AND parentConversationId IS NULL ORDER BY lastUpdated DESC")
+    @Query("SELECT id, title, systemPromptId, modelId, taskId, origin, graduated, hasUnreadGeneration, isPinned, pinnedAt, folderId, lastUpdated, NULL AS selectedBranchesJson, parentConversationId FROM conversations WHERE taskId IS NULL AND parentConversationId IS NULL ORDER BY lastUpdated DESC")
     fun getAllConversations(): Flow<List<ChatConversation>>
     @Query("SELECT id, title, hasUnreadGeneration, isPinned FROM conversations WHERE taskId IS NULL AND parentConversationId IS NULL ORDER BY isPinned DESC, lastUpdated DESC, id LIMIT :limit")
     fun observeDrawerConversations(limit: Int): Flow<List<DrawerConversationRow>>
@@ -150,11 +151,16 @@ interface ChatDao :
     @Query(
         """
         UPDATE conversations
-        SET isPinned = :pinned, dataChangedAt = MAX(dataChangedAt + 1, :at)
+        SET isPinned = :pinned, pinnedAt = :pinnedAt, dataChangedAt = MAX(dataChangedAt + 1, :at)
         WHERE id = :conversationId AND taskId IS NULL AND isPinned != :pinned
         """
     )
-    suspend fun setConversationPinned(conversationId: String, pinned: Boolean, at: Long): Int
+    suspend fun setConversationPinned(
+        conversationId: String,
+        pinned: Boolean,
+        pinnedAt: Long,
+        at: Long,
+    ): Int
 
     @Query(
         """

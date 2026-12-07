@@ -24,6 +24,7 @@ import com.newoether.agora.data.repository.observeParentConversationId
 import com.newoether.agora.data.repository.ConversationSettingsTransferCoordinator
 import com.newoether.agora.data.repository.SettingsRepository
 import com.newoether.agora.model.ChatConversation
+import com.newoether.agora.model.ChatFolder
 import com.newoether.agora.model.ChatMessage
 import com.newoether.agora.sandbox.SandboxManager
 import com.newoether.agora.sandbox.SandboxManagerFactory
@@ -69,7 +70,7 @@ class ChatViewModel(
     internal val askUser: AskUserController,
     private val mcpRegistry: com.newoether.agora.mcp.McpRegistry,
     // Process-scoped chat runtime shared by every client (see [ChatRuntime]).
-    private val chatRuntime: ChatRuntime,
+    internal val chatRuntime: ChatRuntime,
 ) : AndroidViewModel(application) {
 
     val settings: SettingsRepository = settingsRepository
@@ -297,6 +298,8 @@ class ChatViewModel(
 
     val conversations: StateFlow<List<ChatConversation>?> = convRepo.getAllConversations()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val folders: StateFlow<List<ChatFolder>> = convRepo.folderStore.observeFolders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val currentConversationId: StateFlow<String?> get() = selectionController.currentConversationId
     internal val currentSubagentFamily = observeSelectedSubagentFamily(
         selectedConversationId = currentConversationId,
@@ -363,7 +366,7 @@ class ChatViewModel(
     private val renderStore: ConversationRenderStore get() = conversationUi.renderStore
 
     /** This phone UI as a [ChatClient] of the process runtime; attached in init, detached in onCleared. */
-    private val phoneClient: ChatClient = object : ChatClient {
+    internal val phoneClient: ChatClient = object : ChatClient {
         override val openConversationId: String? get() = currentConversationId.value
         override val renderStore: ConversationRenderStore get() = conversationUi.renderStore
         override fun isConversationVisible(conversationId: String): Boolean =
@@ -718,13 +721,10 @@ class ChatViewModel(
 
     fun setConversationPinned(id: String, pinned: Boolean) =
         chatRuntime.conversationLifecycle.setPinned(id, pinned)
-
     fun generateTitle(conversationId: String) =
         generationController.generateTitle(conversationId, phoneClient, includeReply = true)
-
     fun setConversationSystemPrompt(id: String, promptId: String?) =
         conversationWorkspaces.setSystemPrompt(id, promptId)
-
     fun setActiveModel(model: String) = selectionController.setActiveModel(model)
 
     fun deleteConversation(
@@ -732,7 +732,6 @@ class ChatViewModel(
         expectedMessageIds: Set<String>? = null,
         onResult: (Boolean) -> Unit = {},
     ): Boolean = chatRuntime.conversationLifecycle.delete(phoneClient, id, expectedMessageIds, onResult)
-
     fun isConversationDeleteLocked(id: String): Boolean = chatRuntime.clients.isSubmissionFrozen(id)
 
     /**

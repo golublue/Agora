@@ -127,6 +127,10 @@ data class ChatEntity(
     /** True after a completed model generation until this conversation becomes the open target. */
     val hasUnreadGeneration: Boolean = false,
     @ColumnInfo(defaultValue = "0") val isPinned: Boolean = false,
+    /** Pin time; pinned conversations keep their place instead of following recency. */
+    @ColumnInfo(defaultValue = "0") val pinnedAt: Long = 0L,
+    /** Owning drawer folder; null means the conversation sits in the unsorted list. */
+    val folderId: String? = null,
     /** Latest conversation-wide Todo list; null means no list. */
     val todoJson: String? = null,
     /** Parent ownership is separate from message ancestry; subagents never inherit history. */

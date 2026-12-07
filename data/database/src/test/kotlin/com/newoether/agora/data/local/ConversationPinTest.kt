@@ -51,21 +51,23 @@ class ConversationPinTest {
                     hasUnreadGeneration = true,
                 ),
             )
-            assertEquals(1, dao.setConversationPinned("c", pinned = true, at = 200L))
+            assertEquals(1, dao.setConversationPinned("c", pinned = true, pinnedAt = 200L, at = 200L))
             // Repeating the same state is a no-op and does not advance the watermark again.
-            assertEquals(0, dao.setConversationPinned("c", pinned = true, at = 900L))
+            assertEquals(0, dao.setConversationPinned("c", pinned = true, pinnedAt = 900L, at = 900L))
         }
         val pinned = withContext(Dispatchers.IO) { dao.getConversation("c") }!!
         assertTrue(pinned.isPinned)
+        assertEquals(200L, pinned.pinnedAt)
         assertEquals(501L, pinned.dataChangedAt)
         assertEquals(100L, pinned.lastUpdated)
         assertEquals("draft", pinned.draftText)
         assertTrue(pinned.hasUnreadGeneration)
         assertTrue(withContext(Dispatchers.IO) { dao.getAllConversations().first() }.single().isPinned)
 
-        withContext(Dispatchers.IO) { dao.setConversationPinned("c", pinned = false, at = 1_000L) }
+        withContext(Dispatchers.IO) { dao.setConversationPinned("c", pinned = false, pinnedAt = 0L, at = 1_000L) }
         val unpinned = withContext(Dispatchers.IO) { dao.getConversation("c") }!!
         assertFalse(unpinned.isPinned)
+        assertEquals(0L, unpinned.pinnedAt)
         assertEquals(1_000L, unpinned.dataChangedAt)
         assertEquals(100L, unpinned.lastUpdated)
     }
@@ -76,7 +78,7 @@ class ConversationPinTest {
         withContext(Dispatchers.IO) {
             dao.upsertTask(TaskEntity(id = "t", name = "T", prompt = "P", cronExpr = "", nextRunAt = 0L))
             dao.upsertConversation(ChatEntity(id = "e", title = "Execution", taskId = "t", origin = "task"))
-            assertEquals(0, dao.setConversationPinned("e", pinned = true, at = 1L))
+            assertEquals(0, dao.setConversationPinned("e", pinned = true, pinnedAt = 1L, at = 1L))
         }
         assertFalse(withContext(Dispatchers.IO) { dao.getConversation("e") }!!.isPinned)
     }

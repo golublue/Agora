@@ -19,8 +19,11 @@ internal fun ChatEntity.toConversation() = ChatConversation(
     taskId = taskId, origin = origin, graduated = graduated,
     hasUnreadGeneration = hasUnreadGeneration,
     isPinned = isPinned,
+    pinnedAt = pinnedAt,
     selectedBranchesJson = selectedBranchesJson,
     parentConversationId = parentConversationId,
+    folderId = folderId,
+    lastUpdated = lastUpdated,
 )
 
 internal fun ChatMessage.toStreamCheckpoint(): MessageStreamCheckpoint {

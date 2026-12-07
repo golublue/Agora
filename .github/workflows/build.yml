@@ -147,3 +147,14 @@ jobs:
         with:
           name: agora-fdroid-release
           path: app/build/outputs/apk/fdroid/release/*.apk
+
+      # Room exports the new schema during the release compile. Upload it so a phone-only
+      # contributor can download 50.json from the run and commit it without a local SDK.
+      - name: Upload generated Room schemas
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schemas
+          path: app/schemas/com.newoether.agora.data.local.ChatDatabase/*.json
+          if-no-files-found: warn
+          retention-days: 14
