@@ -10,6 +10,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * section order so new messages never move pinned rows. Existing pinned chats were ordered by
  * recency; pinnedAt 0 keeps them after newly pinned chats, which is stable without rewriting
  * their lastUpdated.
+ *
+ * Column additions are guarded: attachment-reference tests stage a current-schema database as an
+ * older installed version and replay every migration, so a repeated `ADD COLUMN` must stay a
+ * no-op instead of failing with "duplicate column name".
  */
 val MIGRATION_49_50 = object : Migration(49, 50) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -26,7 +30,21 @@ val MIGRATION_49_50 = object : Migration(49, 50) {
             )
             """.trimIndent(),
         )
-        db.execSQL("ALTER TABLE `conversations` ADD COLUMN `folderId` TEXT")
-        db.execSQL("ALTER TABLE `conversations` ADD COLUMN `pinnedAt` INTEGER NOT NULL DEFAULT 0")
+        if (!db.hasColumn("conversations", "folderId")) {
+            db.execSQL("ALTER TABLE `conversations` ADD COLUMN `folderId` TEXT")
+        }
+        if (!db.hasColumn("conversations", "pinnedAt")) {
+            db.execSQL("ALTER TABLE `conversations` ADD COLUMN `pinnedAt` INTEGER NOT NULL DEFAULT 0")
+        }
     }
+}
+
+private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean {
+    query("PRAGMA table_info(`$table`)").use { cursor ->
+        val nameIndex = cursor.getColumnIndex("name")
+        while (cursor.moveToNext()) {
+            if (cursor.getString(nameIndex) == column) return true
+        }
+    }
+    return false
 }

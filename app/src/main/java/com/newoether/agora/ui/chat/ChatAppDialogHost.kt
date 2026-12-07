@@ -136,7 +136,7 @@ internal class ChatAppDialogState internal constructor(
         deleteFolderFailed = false
     }
 
-    fun setDeleteFolderWithChats(value: Boolean) {
+    fun updateDeleteFolderChats(value: Boolean) {
         if (deleteFolderPending) return
         deleteFolderWithChats = value
     }
@@ -270,7 +270,7 @@ internal fun ChatAppDialogHost(
             pending = state.deleteFolderPending,
             failed = state.deleteFolderFailed,
             deleteChats = state.deleteFolderWithChats,
-            onDeleteChatsChange = state::setDeleteFolderWithChats,
+            onDeleteChatsChange = state::updateDeleteFolderChats,
             onConfirm = {
                 if (state.beginDeleteFolder(id)) {
                     viewModel.deleteChatFolder(

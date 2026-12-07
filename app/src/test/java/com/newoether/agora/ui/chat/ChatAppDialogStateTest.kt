@@ -119,7 +119,7 @@ class ChatAppDialogStateTest {
         assertTrue(state.beginDeleteFolder("folder"))
         assertFalse(state.beginDeleteFolder("folder"))
 
-        state.setDeleteFolderWithChats(true)
+        state.updateDeleteFolderChats(true)
         assertFalse("Pending state is immutable", state.deleteFolderWithChats)
         state.dismissDeleteFolder()
         assertEquals("folder", state.deleteFolderId)
