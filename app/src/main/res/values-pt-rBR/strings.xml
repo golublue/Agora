@@ -176,6 +176,17 @@
     <string name="pinned_conversations">Fixadas</string>
     <string name="pin_conversation">Fixar</string>
     <string name="unpin_conversation">Desafixar</string>
+    <string name="new_folder">Nova pasta</string>
+    <string name="folder_name">Nome da pasta</string>
+    <string name="rename_folder">Renomear pasta</string>
+    <string name="delete_folder">Excluir pasta?</string>
+    <string name="delete_folder_confirm">As conversas desta pasta voltarão para a lista não classificada.</string>
+    <string name="delete_folder_chats_checkbox">Excluir também todas as conversas desta pasta</string>
+    <string name="pin_folder">Fixar pasta</string>
+    <string name="unpin_folder">Desafixar pasta</string>
+    <string name="remove_from_folder">Remover da pasta</string>
+    <string name="folder_chat_count">%1$d conversas</string>
+    <string name="folder_empty">Pasta vazia</string>
     <string name="conversation_unread_generation">Resposta gerada não lida</string>
     <string name="new_chat">Nova conversa</string>
 

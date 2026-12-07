@@ -176,6 +176,17 @@
     <string name="pinned_conversations">المثبتة</string>
     <string name="pin_conversation">تثبيت</string>
     <string name="unpin_conversation">إلغاء التثبيت</string>
+    <string name="new_folder">مجلد جديد</string>
+    <string name="folder_name">اسم المجلد</string>
+    <string name="rename_folder">إعادة تسمية المجلد</string>
+    <string name="delete_folder">حذف المجلد؟</string>
+    <string name="delete_folder_confirm">ستعود الدردشات في هذا المجلد إلى القائمة غير المرتبة.</string>
+    <string name="delete_folder_chats_checkbox">حذف جميع الدردشات في هذا المجلد أيضًا</string>
+    <string name="pin_folder">تثبيت المجلد</string>
+    <string name="unpin_folder">إلغاء تثبيت المجلد</string>
+    <string name="remove_from_folder">إزالة من المجلد</string>
+    <string name="folder_chat_count">%1$d دردشات</string>
+    <string name="folder_empty">مجلد فارغ</string>
     <string name="conversation_unread_generation">رد مُنشأ غير مقروء</string>
     <string name="new_chat">محادثة جديدة</string>
 

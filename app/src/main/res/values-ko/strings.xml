@@ -176,6 +176,17 @@
     <string name="pinned_conversations">고정됨</string>
     <string name="pin_conversation">고정</string>
     <string name="unpin_conversation">고정 해제</string>
+    <string name="new_folder">새 폴더</string>
+    <string name="folder_name">폴더 이름</string>
+    <string name="rename_folder">폴더 이름 변경</string>
+    <string name="delete_folder">폴더를 삭제할까요?</string>
+    <string name="delete_folder_confirm">이 폴더의 채팅은 정렬되지 않은 목록으로 돌아갑니다.</string>
+    <string name="delete_folder_chats_checkbox">이 폴더의 모든 채팅도 삭제</string>
+    <string name="pin_folder">폴더 고정</string>
+    <string name="unpin_folder">폴더 고정 해제</string>
+    <string name="remove_from_folder">폴더에서 제거</string>
+    <string name="folder_chat_count">채팅 %1$d개</string>
+    <string name="folder_empty">빈 폴더</string>
     <string name="conversation_unread_generation">읽지 않은 생성 응답</string>
     <string name="new_chat">새 채팅</string>
 

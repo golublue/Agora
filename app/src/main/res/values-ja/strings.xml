@@ -176,6 +176,17 @@
     <string name="pinned_conversations">ピン留め済み</string>
     <string name="pin_conversation">ピン留め</string>
     <string name="unpin_conversation">ピン留めを解除</string>
+    <string name="new_folder">新しいフォルダー</string>
+    <string name="folder_name">フォルダー名</string>
+    <string name="rename_folder">フォルダー名を変更</string>
+    <string name="delete_folder">フォルダーを削除しますか?</string>
+    <string name="delete_folder_confirm">このフォルダー内のチャットは未整理の一覧に戻ります。</string>
+    <string name="delete_folder_chats_checkbox">このフォルダー内のチャットもすべて削除する</string>
+    <string name="pin_folder">フォルダーを固定</string>
+    <string name="unpin_folder">フォルダーの固定を解除</string>
+    <string name="remove_from_folder">フォルダーから移動</string>
+    <string name="folder_chat_count">%1$d 件のチャット</string>
+    <string name="folder_empty">空のフォルダー</string>
     <string name="conversation_unread_generation">未読の生成済み回答</string>
     <string name="new_chat">新しいチャット</string>
 

@@ -176,6 +176,17 @@
     <string name="pinned_conversations">Angeheftet</string>
     <string name="pin_conversation">Anheften</string>
     <string name="unpin_conversation">Loslösen</string>
+    <string name="new_folder">Neuer Ordner</string>
+    <string name="folder_name">Ordnername</string>
+    <string name="rename_folder">Ordner umbenennen</string>
+    <string name="delete_folder">Ordner löschen?</string>
+    <string name="delete_folder_confirm">Chats in diesem Ordner werden in die unsortierte Liste verschoben.</string>
+    <string name="delete_folder_chats_checkbox">Alle Chats in diesem Ordner ebenfalls löschen</string>
+    <string name="pin_folder">Ordner anheften</string>
+    <string name="unpin_folder">Ordner lösen</string>
+    <string name="remove_from_folder">Aus Ordner entfernen</string>
+    <string name="folder_chat_count">%1$d Chats</string>
+    <string name="folder_empty">Leerer Ordner</string>
     <string name="conversation_unread_generation">Ungelesene generierte Antwort</string>
     <string name="new_chat">Neuer Chat</string>
 

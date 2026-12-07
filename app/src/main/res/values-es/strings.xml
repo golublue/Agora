@@ -176,6 +176,17 @@
     <string name="pinned_conversations">Fijadas</string>
     <string name="pin_conversation">Fijar</string>
     <string name="unpin_conversation">Dejar de fijar</string>
+    <string name="new_folder">Nueva carpeta</string>
+    <string name="folder_name">Nombre de la carpeta</string>
+    <string name="rename_folder">Cambiar nombre de la carpeta</string>
+    <string name="delete_folder">¿Eliminar carpeta?</string>
+    <string name="delete_folder_confirm">Los chats de esta carpeta volverán a la lista sin ordenar.</string>
+    <string name="delete_folder_chats_checkbox">Eliminar también todos los chats de esta carpeta</string>
+    <string name="pin_folder">Fijar carpeta</string>
+    <string name="unpin_folder">Desfijar carpeta</string>
+    <string name="remove_from_folder">Quitar de la carpeta</string>
+    <string name="folder_chat_count">%1$d chats</string>
+    <string name="folder_empty">Carpeta vacía</string>
     <string name="conversation_unread_generation">Respuesta generada sin leer</string>
     <string name="new_chat">Nuevo chat</string>
 

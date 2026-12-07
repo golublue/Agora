@@ -179,6 +179,17 @@
     <string name="pinned_conversations">Đã ghim</string>
     <string name="pin_conversation">Ghim</string>
     <string name="unpin_conversation">Bỏ ghim</string>
+    <string name="new_folder">Thư mục mới</string>
+    <string name="folder_name">Tên thư mục</string>
+    <string name="rename_folder">Đổi tên thư mục</string>
+    <string name="delete_folder">Xóa thư mục?</string>
+    <string name="delete_folder_confirm">Các cuộc trò chuyện trong thư mục này sẽ trở về danh sách chưa sắp xếp.</string>
+    <string name="delete_folder_chats_checkbox">Xóa tất cả cuộc trò chuyện trong thư mục này</string>
+    <string name="pin_folder">Ghim thư mục</string>
+    <string name="unpin_folder">Bỏ ghim thư mục</string>
+    <string name="remove_from_folder">Xóa khỏi thư mục</string>
+    <string name="folder_chat_count">%1$d cuộc trò chuyện</string>
+    <string name="folder_empty">Thư mục trống</string>
     <string name="conversation_unread_generation">Phản hồi đã tạo chưa đọc</string>
     <string name="new_chat">Trò chuyện mới</string>
 
