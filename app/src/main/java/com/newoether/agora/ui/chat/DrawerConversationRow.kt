@@ -9,9 +9,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,8 +86,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -111,6 +112,7 @@ import com.newoether.agora.ui.theme.ChatType
 import com.newoether.agora.util.verticalEdgeFade
 import com.newoether.agora.viewmodel.ChatViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -148,8 +150,8 @@ internal fun DrawerConversationRow(
         interaction = interaction,
     )
     val menuEnabled = !isSwitching
+    val rowClick = { if (!isSwitching) onClick() }
     var showMenu by remember { mutableStateOf(false) }
-    var dragActive by remember { mutableStateOf(false) }
     var pressOffset by remember { mutableStateOf(DpOffset.Zero) }
     var lastPosition by remember { mutableStateOf(Offset.Zero) }
     var rowOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -203,18 +205,49 @@ internal fun DrawerConversationRow(
                         }
                     }
                 }
-                .pointerInput(conversation.id) {
+                .pointerInput(conversation.id, showMenu, isSwitching) {
+                    if (isSwitching) return@pointerInput
                     val dragThreshold = 24.dp.toPx()
-                    var downPosition = Offset.Zero
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { local -> downPosition = local },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            if (!dragActive) {
-                                val moved = (change.position - downPosition).getDistance()
-                                if (moved >= dragThreshold) {
-                                    dragActive = true
-                                    showMenu = false
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var released = false
+                        var canceled = false
+                        val timedOut = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    released = true
+                                    return@withTimeoutOrNull
+                                }
+                                if (change.isConsumed) {
+                                    canceled = true
+                                    return@withTimeoutOrNull
+                                }
+                                if ((change.position - down.position).getDistance() >
+                                    viewConfiguration.touchSlop
+                                ) {
+                                    canceled = true
+                                    return@withTimeoutOrNull
+                                }
+                            }
+                        } == null
+                        if (released) {
+                            rowClick()
+                            return@awaitEachGesture
+                        }
+                        if (canceled || !timedOut) return@awaitEachGesture
+
+                        haptics.longPress()
+                        var dragging = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if (!dragging) {
+                                if (change.isConsumed) break
+                                if ((change.position - down.position).getDistance() >= dragThreshold) {
+                                    dragging = true
                                     dragState.startConversation(
                                         conversationId = conversation.id,
                                         title = visibleConversationTitle,
@@ -222,42 +255,30 @@ internal fun DrawerConversationRow(
                                     )
                                 }
                             }
-                            if (dragActive) {
+                            if (dragging) {
+                                change.consume()
                                 dragState.updatePointer(rowOrigin + change.position)
                             }
-                        },
-                        onDragEnd = {
-                            if (dragActive) {
-                                dragActive = false
-                                dragState.finish()?.let(onDragDrop)
-                            }
-                        },
-                        onDragCancel = {
-                            if (dragActive) {
-                                dragActive = false
-                                dragState.cancel()
-                            }
-                        },
-                    )
-                }
-                .combinedClickable(
-                    enabled = !isSwitching,
-                    hapticFeedbackEnabled = false,
-                    onClick = onClick,
-                    onLongClick = {
-                        haptics.longPress()
-                        pressOffset = with(density) {
-                            val x = lastPosition.x
-                                .toDp()
-                                .coerceIn(16.dp, 200.dp)
-                            DpOffset(
-                                x,
-                                lastPosition.y.toDp() - 28.dp,
-                            )
                         }
-                        showMenu = true
-                    },
-                ),
+                        if (dragging) {
+                            dragState.finish()?.let(onDragDrop)
+                        } else {
+                            pressOffset = with(density) {
+                                DpOffset(
+                                    lastPosition.x.toDp().coerceIn(16.dp, 200.dp),
+                                    lastPosition.y.toDp() - 28.dp,
+                                )
+                            }
+                            showMenu = true
+                        }
+                    }
+                }
+                .semantics {
+                    onClick {
+                        rowClick()
+                        true
+                    }
+                },
             color = selectionContainerColor,
             shape = CircleShape,
         ) {
