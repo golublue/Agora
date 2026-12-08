@@ -330,7 +330,7 @@ internal fun ChatDrawerContent(
         } else {
             null
         }
-        SideEffect { dragState.setPendingPinnedOrder(pinnedOrder) }
+        SideEffect { dragState.updatePendingPinnedOrder(pinnedOrder) }
         SideEffect {
             val firstVisibleIndex = conversationListState.firstVisibleItemIndex
             val firstVisibleConversationId = conversationListState.layoutInfo.visibleItemsInfo

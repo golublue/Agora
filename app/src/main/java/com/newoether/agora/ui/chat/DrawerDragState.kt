@@ -73,7 +73,7 @@ internal class DrawerDragState {
         updatePointer(position)
     }
 
-    fun setPendingPinnedOrder(order: DrawerDropAction.PinnedOrder?) {
+    fun updatePendingPinnedOrder(order: DrawerDropAction.PinnedOrder?) {
         pendingPinnedOrder = order
     }
 
