@@ -29,3 +29,6 @@ internal fun ChatViewModel.deleteChatFolder(
     deleteChats: Boolean,
     onResult: (Boolean) -> Unit = {},
 ) = chatRuntime.conversationLifecycle.deleteFolder(phoneClient, folderId, deleteChats, onResult)
+
+internal fun ChatViewModel.movePinnedChat(conversationId: String, pinnedAt: Long) =
+    chatRuntime.conversationLifecycle.movePinnedChat(conversationId, pinnedAt)

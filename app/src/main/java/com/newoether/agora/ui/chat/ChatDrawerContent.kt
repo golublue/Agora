@@ -111,6 +111,7 @@ import com.newoether.agora.util.verticalEdgeFade
 import com.newoether.agora.viewmodel.ChatViewModel
 import com.newoether.agora.viewmodel.moveChatFolder
 import com.newoether.agora.viewmodel.moveConversationToFolder
+import com.newoether.agora.viewmodel.movePinnedChat
 import com.newoether.agora.viewmodel.removeConversationFromFolder
 import com.newoether.agora.viewmodel.setChatFolderPinned
 import kotlinx.coroutines.CoroutineScope
@@ -233,25 +234,6 @@ internal fun ChatDrawerContent(
     // the same value, so its solid end matches the list background without changing the drawer tone.
     val drawerSurface = MaterialTheme.colorScheme.surfaceColorAtElevation(DrawerTonalElevation)
 
-    fun finishDrop(drop: DrawerDrop) {
-        when (drop) {
-            is DrawerDrop.ConversationOnFolder -> {
-                viewModel.moveConversationToFolder(drop.conversationId, drop.folderId)
-                expandedFolderIds = expandedFolderIds + drop.folderId
-            }
-
-            is DrawerDrop.FolderReorder -> {
-                val anchor = folderDropAnchor(
-                    entries = entries,
-                    draggedFolderId = drop.folderId,
-                    targetFolderId = drop.targetFolderId,
-                    placeAfterTarget = drop.afterTarget,
-                )
-                if (anchor != null) viewModel.moveChatFolder(drop.folderId, anchor)
-            }
-        }
-    }
-
     ModalDrawerSheet(
         drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
         drawerContainerColor = MaterialTheme.colorScheme.surface,
@@ -263,6 +245,33 @@ internal fun ChatDrawerContent(
             }
     ) {
         val conversationListState = rememberLazyListState()
+        var listOrigin by remember { mutableStateOf(Offset.Zero) }
+
+        fun finishDrop(drop: DrawerDrop) {
+            val action = resolveDrawerDrop(
+                drop = drop,
+                entries = entries,
+                pointerY = dragState.pointer.y,
+                listOriginY = listOrigin.y,
+                layoutInfo = conversationListState.layoutInfo,
+                actionRows = DrawerActionRows,
+            ) ?: return
+            when (action) {
+                is DrawerDropAction.MoveToFolder -> {
+                    viewModel.moveConversationToFolder(action.conversationId, action.folderId)
+                    expandedFolderIds = expandedFolderIds + action.folderId
+                }
+
+                is DrawerDropAction.PinnedChat ->
+                    viewModel.movePinnedChat(action.conversationId, action.pinnedAt)
+
+                is DrawerDropAction.PinnedFolder ->
+                    viewModel.moveChatFolder(action.folderId, action.anchor)
+
+                is DrawerDropAction.FolderOrder ->
+                    viewModel.moveChatFolder(action.folderId, action.anchor)
+            }
+        }
         val searchListState = rememberLazyListState()
         val activeListState = if (search.isActive) searchListState else conversationListState
         val edgeFadeTolerancePx = with(density) { DrawerEdgeFadeTolerance.roundToPx() }
@@ -297,6 +306,24 @@ internal fun ChatDrawerContent(
             itemCount = entries.size + DrawerActionRows,
             searchActive = search.isActive,
         )
+        val draggedKey = dragState.draggedConversationId?.let { "conversation:$it" }
+            ?: dragState.draggedFolderId?.let { "folder:$it" }
+        val conversationOverFolder =
+            dragState.draggedConversationId != null && dragState.hoveredFolderId != null
+        val pinnedInsertion = if (
+            dragState.isDragging && !conversationOverFolder && !search.isActive && draggedKey != null
+        ) {
+            computePinnedInsertion(
+                entries = entries,
+                draggedKey = draggedKey,
+                pointerY = dragState.pointer.y,
+                listOriginY = listOrigin.y,
+                layoutInfo = conversationListState.layoutInfo,
+                actionRows = DrawerActionRows,
+            )
+        } else {
+            null
+        }
         SideEffect {
             val firstVisibleIndex = conversationListState.firstVisibleItemIndex
             val firstVisibleConversationId = conversationListState.layoutInfo.visibleItemsInfo
@@ -381,6 +408,7 @@ internal fun ChatDrawerContent(
                                     contentPadding = PaddingValues(top = DrawerListTopInset),
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .onGloballyPositioned { listOrigin = it.positionInWindow() }
                                         .verticalEdgeFade(
                                             edgeFadeDp = 40f,
                                             topWeight = stw,
@@ -751,6 +779,7 @@ internal fun ChatDrawerContent(
                 )
             }
         }
+        pinnedInsertion?.let { PinnedInsertionLine(it, drawerOrigin) }
         }
     }
 }

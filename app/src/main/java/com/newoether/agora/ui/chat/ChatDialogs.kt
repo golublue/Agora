@@ -34,6 +34,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,10 +59,28 @@ import kotlinx.coroutines.launch
 internal fun ChatFolderNameDialog(
     title: String,
     initialName: String,
+    selectAll: Boolean = false,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember(initialName) { mutableStateOf(initialName) }
+    var name by remember(initialName, selectAll) {
+        mutableStateOf(
+            TextFieldValue(
+                text = initialName,
+                selection = if (selectAll) {
+                    TextRange(0, initialName.length)
+                } else {
+                    TextRange(initialName.length)
+                },
+            ),
+        )
+    }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
     AlertDialog(
         modifier = Modifier.clearFocusOnTap(),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -70,13 +93,15 @@ internal fun ChatFolderNameDialog(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 placeholder = { Text(stringResource(R.string.folder_name)) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
             )
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name.trim()) },
-                enabled = name.isNotBlank(),
+                onClick = { onSave(name.text.trim()) },
+                enabled = name.text.isNotBlank(),
             ) {
                 Text(stringResource(R.string.save))
             }

@@ -244,7 +244,8 @@ internal fun ChatAppDialogHost(
     if (state.newFolderVisible) {
         ChatFolderNameDialog(
             title = stringResource(R.string.new_folder),
-            initialName = "",
+            initialName = stringResource(R.string.new_folder),
+            selectAll = true,
             onSave = { name ->
                 if (name.isNotBlank()) viewModel.createChatFolder(name)
                 state.dismissNewFolder()

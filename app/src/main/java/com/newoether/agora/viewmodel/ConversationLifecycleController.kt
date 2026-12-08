@@ -81,6 +81,13 @@ internal class ConversationLifecycleController(
         }
     }
 
+    /** Reorders a pinned chat inside the pinned section; [pinnedAt] is the new sort key. */
+    fun movePinnedChat(conversationId: String, pinnedAt: Long) {
+        scope.launch(ioDispatcher) {
+            conversations.setConversationPinnedAt(conversationId, pinnedAt)
+        }
+    }
+
     /**
      * Deletes a folder. Chats are detached back into the unsorted list unless [deleteChats] is set,
      * in which case each chat goes through the same durable deletion (stop work, lock, cascade) as

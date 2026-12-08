@@ -13,11 +13,11 @@ internal enum class DrawerDragKind { FOLDER, CONVERSATION }
 
 /** Result of releasing a drawer drag; [DrawerDragState] resets when it is produced. */
 internal sealed interface DrawerDrop {
-    data class ConversationOnFolder(val conversationId: String, val folderId: String) : DrawerDrop
+    data class Conversation(val conversationId: String, val folderId: String?) : DrawerDrop
 
-    data class FolderReorder(
+    data class Folder(
         val folderId: String,
-        val targetFolderId: String,
+        val targetFolderId: String?,
         val afterTarget: Boolean,
     ) : DrawerDrop
 }
@@ -84,21 +84,16 @@ internal class DrawerDragState {
         val drop = when (kind) {
             DrawerDragKind.CONVERSATION -> draggedConversationId
                 ?.let { conversationId ->
-                    hoveredFolderId?.let { folderId ->
-                        DrawerDrop.ConversationOnFolder(conversationId, folderId)
-                    }
+                    DrawerDrop.Conversation(conversationId, hoveredFolderId)
                 }
 
             DrawerDragKind.FOLDER -> draggedFolderId
-                ?.takeIf { it != hoveredFolderId }
                 ?.let { folderId ->
-                    hoveredFolderId?.let { targetId ->
-                        DrawerDrop.FolderReorder(
-                            folderId = folderId,
-                            targetFolderId = targetId,
-                            afterTarget = hoverAfterTarget,
-                        )
-                    }
+                    DrawerDrop.Folder(
+                        folderId = folderId,
+                        targetFolderId = hoveredFolderId,
+                        afterTarget = hoverAfterTarget,
+                    )
                 }
 
             null -> null

@@ -11,6 +11,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.GenericShape
@@ -525,6 +527,12 @@ internal fun ChatTopBar(
                                         modifier = Modifier.padding(end = 20.dp).widthIn(max = 180.dp)
                                     )
                                 } else {
+                                    Box(
+                                        modifier = Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { presentation.second?.let(onRenameConversation) },
+                                    ) {
                                     Column(
                                         modifier = Modifier.padding(end = 20.dp).widthIn(max = 180.dp)
                                     ) {
@@ -548,6 +556,7 @@ internal fun ChatTopBar(
                                                 )
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }

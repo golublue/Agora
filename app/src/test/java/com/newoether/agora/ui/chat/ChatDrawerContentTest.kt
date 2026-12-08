@@ -579,4 +579,23 @@ class ChatDrawerContentTest {
             ),
         )
     }
+
+    @Test
+    fun pinnedReorderAnchorPutsItemBetweenPinnedNeighbours() {
+        val entries = buildDrawerEntries(
+            folders = listOf(
+                ChatFolder(id = "f", name = "F", isPinned = true, pinnedAt = 300),
+            ),
+            conversations = listOf(
+                ChatConversation(id = "a", title = "A", isPinned = true, pinnedAt = 200),
+                ChatConversation(id = "b", title = "B", isPinned = true, pinnedAt = 100),
+            ),
+            expandedFolderIds = emptySet(),
+        )
+        // Pinned order: folder:f (300), conversation:a (200), conversation:b (100).
+        assertEquals(301.0, pinnedReorderAnchor(entries, "conversation:b", 0))
+        assertEquals(250.0, pinnedReorderAnchor(entries, "conversation:b", 1))
+        assertEquals(99.0, pinnedReorderAnchor(entries, "folder:f", 2))
+    }
+
 }

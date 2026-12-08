@@ -170,6 +170,10 @@ class ConversationRepository(
         return chatDao.setConversationPinned(id, pinned, pinnedAt = if (pinned) now else 0L, at = now) == 1
     }
 
+    /** Manual order inside the pinned section; the value is the sort key itself. */
+    suspend fun setConversationPinnedAt(id: String, pinnedAt: Long): Boolean =
+        chatDao.setConversationPinnedAt(id, pinnedAt, System.currentTimeMillis()) == 1
+
     /** Drawer-folder state and commands. */
     internal val folderStore = ConversationFolderStore(chatDao)
 

@@ -165,6 +165,15 @@ interface ChatDao :
     @Query(
         """
         UPDATE conversations
+        SET pinnedAt = :pinnedAt, dataChangedAt = MAX(dataChangedAt + 1, :at)
+        WHERE id = :conversationId AND isPinned = 1
+        """
+    )
+    suspend fun setConversationPinnedAt(conversationId: String, pinnedAt: Long, at: Long): Int
+
+    @Query(
+        """
+        UPDATE conversations
         SET hasUnreadGeneration = :unread
         WHERE id = :conversationId AND hasUnreadGeneration != :unread
         """
