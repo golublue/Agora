@@ -36,6 +36,11 @@ internal class ConversationFolderStore(private val chatDao: ChatDao) {
     suspend fun setFolderPositionAnchor(folderId: String, anchor: Double?): Boolean =
         chatDao.setFolderPositionAnchor(folderId, anchor) == 1
 
+    suspend fun applyPinnedOrder(
+        chatKeys: List<Pair<String, Long>>,
+        folderKeys: List<Pair<String, Double>>,
+    ) = chatDao.applyPinnedOrder(chatKeys, folderKeys)
+
     suspend fun setConversationFolder(conversationId: String, folderId: String?): Boolean =
         chatDao.setConversationFolder(conversationId, folderId, System.currentTimeMillis()) == 1
 

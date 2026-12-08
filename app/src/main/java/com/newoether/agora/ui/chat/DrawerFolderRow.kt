@@ -215,7 +215,10 @@ internal fun DrawerFolderRow(
                                         dragState.updatePointer(iconOrigin + change.position)
                                     },
                                     onDragEnd = { dragState.finish()?.let(onDragDrop) },
-                                    onDragCancel = { dragState.cancel() },
+                                    onDragCancel = {
+                                        dragState.cancel()
+                                        dragState.clearPendingPinnedOrder()
+                                    },
                                 )
                             }
                         } else {
@@ -256,6 +259,15 @@ internal fun DrawerFolderRow(
                         },
                     ),
             )
+            if (folder.isPinned) {
+                Icon(
+                    Icons.Rounded.PushPin,
+                    contentDescription = null,
+                    tint = contentColor.copy(alpha = 0.3f),
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             Text(
                 text = group.conversations.size.toString(),
                 maxLines = 1,

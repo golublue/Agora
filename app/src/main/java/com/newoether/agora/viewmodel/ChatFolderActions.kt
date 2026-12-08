@@ -30,5 +30,10 @@ internal fun ChatViewModel.deleteChatFolder(
     onResult: (Boolean) -> Unit = {},
 ) = chatRuntime.conversationLifecycle.deleteFolder(phoneClient, folderId, deleteChats, onResult)
 
+internal fun ChatViewModel.applyPinnedOrder(
+    chatKeys: List<Pair<String, Long>>,
+    folderKeys: List<Pair<String, Double>>,
+) = chatRuntime.conversationLifecycle.applyPinnedOrder(chatKeys, folderKeys)
+
 internal fun ChatViewModel.movePinnedChat(conversationId: String, pinnedAt: Long) =
     chatRuntime.conversationLifecycle.movePinnedChat(conversationId, pinnedAt)

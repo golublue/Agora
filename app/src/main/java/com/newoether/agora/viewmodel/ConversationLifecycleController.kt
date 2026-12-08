@@ -75,6 +75,17 @@ internal class ConversationLifecycleController(
         }
     }
 
+    /** Rewrites the pinned sequence so mixed folder/chat rows keep one strict order. */
+    fun applyPinnedOrder(
+        chatKeys: List<Pair<String, Long>>,
+        folderKeys: List<Pair<String, Double>>,
+    ) {
+        if (chatKeys.isEmpty() && folderKeys.isEmpty()) return
+        scope.launch(ioDispatcher) {
+            conversations.folderStore.applyPinnedOrder(chatKeys, folderKeys)
+        }
+    }
+
     fun moveConversationToFolder(conversationId: String, folderId: String?) {
         scope.launch(ioDispatcher) {
             conversations.folderStore.setConversationFolder(conversationId, folderId)

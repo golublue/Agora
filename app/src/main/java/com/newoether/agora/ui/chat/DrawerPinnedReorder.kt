@@ -26,14 +26,20 @@ internal sealed interface PinnedScope {
 /** Where the insertion line for a pinned reorder is drawn and which slot it addresses. */
 internal data class DrawerInsertion(val index: Int, val y: Float)
 
-/** A concrete repository action produced by releasing a drawer drag. */
+/** A concrete repository action produced from the line currently shown under the pointer. */
 internal sealed interface DrawerDropAction {
-    data class MoveToFolder(val conversationId: String, val folderId: String) : DrawerDropAction
-    data class PinnedChat(val conversationId: String, val pinnedAt: Long) : DrawerDropAction
-    data class PinnedFolder(val folderId: String, val anchor: Double) : DrawerDropAction
+    /**
+     * Rewrites the whole affected pinned sequence with spaced keys. Chats use [pinnedAt] and folders
+     * use [positionAnchor]; assigning both from one descending sequence keeps mixed rows strictly
+     * ordered and avoids Long truncation putting a chat on the wrong side of a folder.
+     */
+    data class PinnedOrder(
+        val chatKeys: List<Pair<String, Long>>,
+        val folderKeys: List<Pair<String, Double>>,
+    ) : DrawerDropAction
 }
 
-/** Pinned rows are the only rows whose order is manual; children of a pinned folder are not. */
+/** Pinned rows are the only rows whose order is manual. */
 internal fun DrawerEntry.isPinnedTopLevel(): Boolean = when (this) {
     is DrawerEntry.FolderEntry -> pinnedSection
     is DrawerEntry.ConversationEntry -> conversation.isPinned
@@ -66,52 +72,10 @@ private fun scopeEntries(entries: List<DrawerEntry>, scope: PinnedScope): List<D
             }
     }
 
-private fun DrawerEntry.pinnedOrderKey(): Double? = when (this) {
-    is DrawerEntry.FolderEntry -> {
-        val folder = group.folder
-        folder.positionAnchor
-            ?: (if (folder.pinnedAt > 0L) folder.pinnedAt else folder.createdAt).toDouble()
-    }
-
-    is DrawerEntry.ConversationEntry ->
-        (if (conversation.pinnedAt > 0L) conversation.pinnedAt else conversation.lastUpdated).toDouble()
-
-    is DrawerEntry.FolderChatEntry ->
-        (if (conversation.pinnedAt > 0L) conversation.pinnedAt else conversation.lastUpdated).toDouble()
-
-    else -> null
-}
-
-/** Sort key that puts [draggedKey] into [insertIndex] among the other rows of [scope]. */
-internal fun pinnedReorderAnchor(
-    entries: List<DrawerEntry>,
-    draggedKey: String,
-    insertIndex: Int,
-    scope: PinnedScope,
-): Double? {
-    val keys = scopeEntries(entries, scope)
-        .filter { it.key != draggedKey }
-        .mapNotNull { it.pinnedOrderKey() }
-    if (keys.isEmpty()) return null
-    val index = insertIndex.coerceIn(0, keys.size)
-    val above = keys.getOrNull(index - 1)
-    val below = keys.getOrNull(index)
-    return when {
-        above == null && below == null -> null
-        above == null -> below!! + 1.0
-        below == null -> above - 1.0
-        above > below -> (above + below) / 2.0
-        else -> above + 0.5
-    }
-}
-
-/** Pinned chats store their order as an epoch-millisecond key. */
-internal fun pinnedChatTime(anchor: Double): Long = anchor.toLong().coerceAtLeast(1L)
-
 /**
  * Resolves the slot between pinned rows of [scope] under the pointer, using the rows' real window
- * bounds. Every row of the scope must be composed so the index is exact; otherwise the indicator is
- * hidden instead of lying.
+ * bounds. The gap that keeps the dragged row where it already is is not a "new place", so the line
+ * is hidden there instead of promising a move that would do nothing.
  */
 internal fun computePinnedInsertion(
     entries: List<DrawerEntry>,
@@ -137,8 +101,6 @@ internal fun computePinnedInsertion(
         val rect = bounds.getValue(entry.key)
         if (pointerY > rect.center.y) insert++
     }
-    // The gap that keeps the row where it already is is not a "new place": do not show a line
-    // there, otherwise a small drag looks like a valid move that then does nothing.
     val currentIndex = items.indexOfFirst { it.key == draggedKey }
     if (insert == currentIndex) return null
     val lineY = if (insert < remaining.size) {
@@ -149,42 +111,36 @@ internal fun computePinnedInsertion(
     return DrawerInsertion(index = insert, y = lineY)
 }
 
-/** Maps a finished drag to the single write the drawer should perform. */
-internal fun resolveDrawerDrop(
-    drop: DrawerDrop,
+/**
+ * Builds the write that lands the dragged row at [insertIndex]. All rows of the scope get fresh
+ * spaced keys in one descending sequence; the dragged row is inserted at the requested slot. This
+ * is what makes the drop land exactly at the line, regardless of whether the layout moved.
+ */
+internal fun pinnedOrderAction(
     entries: List<DrawerEntry>,
-    pointerY: Float,
-    rowBounds: Map<String, Rect>,
-): DrawerDropAction? {
-    when (drop) {
-        is DrawerDrop.Conversation -> {
-            val folderId = drop.folderId
-            if (folderId != null) {
-                return DrawerDropAction.MoveToFolder(drop.conversationId, folderId)
-            }
-            val key = "conversation:${drop.conversationId}"
-            val entry = entries.firstOrNull { it.key == key } ?: return null
-            val scope = entry.pinnedScope() ?: return null
-            val insertion = computePinnedInsertion(entries, key, pointerY, rowBounds, scope)
-                ?: return null
-            val anchor = pinnedReorderAnchor(entries, key, insertion.index, scope)
-                ?: return null
-            return DrawerDropAction.PinnedChat(drop.conversationId, pinnedChatTime(anchor))
-        }
-
-        is DrawerDrop.Folder -> {
-            val key = "folder:${drop.folderId}"
-            val entry = entries.firstOrNull { it.key == key } as? DrawerEntry.FolderEntry
-                ?: return null
-            if (!entry.pinnedSection) return null
-            val insertion = computePinnedInsertion(
-                entries, key, pointerY, rowBounds, PinnedScope.TopLevel,
-            ) ?: return null
-            val anchor = pinnedReorderAnchor(entries, key, insertion.index, PinnedScope.TopLevel)
-                ?: return null
-            return DrawerDropAction.PinnedFolder(drop.folderId, anchor)
+    draggedKey: String,
+    insertIndex: Int,
+    scope: PinnedScope,
+): DrawerDropAction.PinnedOrder? {
+    val items = scopeEntries(entries, scope)
+    val dragged = items.firstOrNull { it.key == draggedKey } ?: return null
+    val others = items.filter { it.key != draggedKey }
+    val order = others.toMutableList().apply {
+        add(insertIndex.coerceIn(0, size), dragged)
+    }
+    val step = 1_000_000.0
+    val chatKeys = mutableListOf<Pair<String, Long>>()
+    val folderKeys = mutableListOf<Pair<String, Double>>()
+    order.forEachIndexed { index, entry ->
+        val key = (order.size - index) * step
+        when (entry) {
+            is DrawerEntry.FolderEntry -> folderKeys += entry.group.folder.id to key
+            is DrawerEntry.ConversationEntry -> chatKeys += entry.conversation.id to key.toLong()
+            is DrawerEntry.FolderChatEntry -> chatKeys += entry.conversation.id to key.toLong()
+            else -> Unit
         }
     }
+    return DrawerDropAction.PinnedOrder(chatKeys = chatKeys, folderKeys = folderKeys)
 }
 
 /** A 2 dp line across the drawer at the pinned slot under the pointer. */

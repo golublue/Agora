@@ -277,6 +277,7 @@ internal fun DrawerConversationRow(
                                         handleDragging = false
                                         handleVisible = false
                                         dragState.cancel()
+                                        dragState.clearPendingPinnedOrder()
                                     },
                                 )
                             },
@@ -306,6 +307,15 @@ internal fun DrawerConversationRow(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge,
                         color = selectionContentColor,
+                    )
+                }
+                if (conversation.isPinned) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        Icons.Rounded.PushPin,
+                        contentDescription = null,
+                        tint = selectionContentColor.copy(alpha = 0.3f),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))

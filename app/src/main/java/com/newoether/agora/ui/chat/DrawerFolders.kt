@@ -126,12 +126,9 @@ internal fun buildDrawerEntries(
     }.sortedWith(compareByDescending<DrawerSortEntry> { it.key }.thenBy { it.entry.key })
 
     return buildList {
-        if (pinned.isNotEmpty()) {
-            add(DrawerEntry.Section(key = "section:pinned", pinned = true))
-            pinned.flatMapTo(this) { flatten(it.entry) }
-        }
-        // Always present: it carries the "new folder" affordance.
+        // One "Conversations" list: pinned rows stay first but without a second section header.
         add(DrawerEntry.Section(key = "section:conversations", pinned = false))
+        pinned.flatMapTo(this) { flatten(it.entry) }
         ordinary.flatMapTo(this) { flatten(it.entry) }
     }
 }

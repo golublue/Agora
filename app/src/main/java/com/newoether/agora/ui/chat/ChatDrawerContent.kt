@@ -109,9 +109,8 @@ import com.newoether.agora.ui.motion.LocalAgoraMotionPolicy
 import com.newoether.agora.ui.theme.ChatType
 import com.newoether.agora.util.verticalEdgeFade
 import com.newoether.agora.viewmodel.ChatViewModel
-import com.newoether.agora.viewmodel.moveChatFolder
+import com.newoether.agora.viewmodel.applyPinnedOrder
 import com.newoether.agora.viewmodel.moveConversationToFolder
-import com.newoether.agora.viewmodel.movePinnedChat
 import com.newoether.agora.viewmodel.removeConversationFromFolder
 import com.newoether.agora.viewmodel.setChatFolderPinned
 import kotlinx.coroutines.CoroutineScope
@@ -251,23 +250,25 @@ internal fun ChatDrawerContent(
     ) {
         val conversationListState = rememberLazyListState()
         fun finishDrop(drop: DrawerDrop) {
-            val action = resolveDrawerDrop(
-                drop = drop,
-                entries = entries,
-                pointerY = dragState.pointer.y,
-                rowBounds = dragState.rowBounds,
-            ) ?: return
-            when (action) {
-                is DrawerDropAction.MoveToFolder ->
-                    viewModel.moveConversationToFolder(action.conversationId, action.folderId)
+            when (drop) {
+                is DrawerDrop.Conversation -> {
+                    val folderId = drop.folderId
+                    if (folderId != null) {
+                        viewModel.moveConversationToFolder(drop.conversationId, folderId)
+                    } else {
+                        dragState.pendingPinnedOrder?.let { order ->
+                            viewModel.applyPinnedOrder(order.chatKeys, order.folderKeys)
+                        }
+                    }
+                }
 
-                is DrawerDropAction.PinnedChat ->
-                    viewModel.movePinnedChat(action.conversationId, action.pinnedAt)
-
-                is DrawerDropAction.PinnedFolder ->
-                    viewModel.moveChatFolder(action.folderId, action.anchor)
-
+                is DrawerDrop.Folder -> {
+                    dragState.pendingPinnedOrder?.let { order ->
+                        viewModel.applyPinnedOrder(order.chatKeys, order.folderKeys)
+                    }
+                }
             }
+            dragState.clearPendingPinnedOrder()
         }
         val searchListState = rememberLazyListState()
         val activeListState = if (search.isActive) searchListState else conversationListState
@@ -324,6 +325,12 @@ internal fun ChatDrawerContent(
         } else {
             null
         }
+        val pinnedOrder = if (pinnedInsertion != null && draggedKey != null && draggedScope != null) {
+            pinnedOrderAction(entries, draggedKey, pinnedInsertion.index, draggedScope)
+        } else {
+            null
+        }
+        SideEffect { dragState.setPendingPinnedOrder(pinnedOrder) }
         SideEffect {
             val firstVisibleIndex = conversationListState.firstVisibleItemIndex
             val firstVisibleConversationId = conversationListState.layoutInfo.visibleItemsInfo
@@ -778,7 +785,7 @@ internal fun ChatDrawerContent(
                 )
             }
         }
-        pinnedInsertion?.let { PinnedInsertionLine(it, drawerOrigin) }
+        pinnedInsertion?.takeIf { pinnedOrder != null }?.let { PinnedInsertionLine(it, drawerOrigin) }
         }
     }
 }

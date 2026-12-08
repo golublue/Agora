@@ -171,6 +171,17 @@ interface ChatDao :
     )
     suspend fun setConversationPinnedAt(conversationId: String, pinnedAt: Long, at: Long): Int
 
+    /** Rewrites a pinned sequence in one transaction so the line and the final order agree. */
+    @Transaction
+    suspend fun applyPinnedOrder(
+        chatKeys: List<Pair<String, Long>>,
+        folderKeys: List<Pair<String, Double>>,
+    ) {
+        val at = System.currentTimeMillis()
+        chatKeys.forEach { (id, key) -> setConversationPinnedAt(id, key, at) }
+        folderKeys.forEach { (id, key) -> setFolderPositionAnchor(id, key) }
+    }
+
     @Query(
         """
         UPDATE conversations

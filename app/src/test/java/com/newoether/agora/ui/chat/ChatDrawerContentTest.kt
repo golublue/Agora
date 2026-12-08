@@ -344,10 +344,9 @@ class ChatDrawerContentTest {
         )
         assertEquals(
             listOf(
-                "section:pinned",
+                "section:conversations",
                 "conversation:b",
                 "conversation:d",
-                "section:conversations",
                 "conversation:a",
                 "folder:f1",
                 "conversation:c",
@@ -372,7 +371,7 @@ class ChatDrawerContentTest {
             ),
         )
         assertEquals(
-            listOf("section:pinned", "conversation:a", "section:conversations"),
+            listOf("section:conversations", "conversation:a"),
             drawerEntryKeys(
                 buildDrawerEntries(
                     folders = emptyList(),
@@ -433,9 +432,8 @@ class ChatDrawerContentTest {
         )
         assertEquals(
             listOf(
-                "section:pinned",
-                "folder:pinned",
                 "section:conversations",
+                "folder:pinned",
                 "folder:fresh",
                 "conversation:hot",
             ),
@@ -583,7 +581,7 @@ class ChatDrawerContentTest {
     }
 
     @Test
-    fun pinnedReorderAnchorPutsItemBetweenPinnedNeighbours() {
+    fun pinnedOrderActionAssignsStrictlyOrderedMixedKeys() {
         val entries = buildDrawerEntries(
             folders = listOf(
                 ChatFolder(id = "f", name = "F", isPinned = true, pinnedAt = 300),
@@ -594,12 +592,16 @@ class ChatDrawerContentTest {
             ),
             expandedFolderIds = emptySet(),
         )
-        // Pinned order: folder:f (300), conversation:a (200), conversation:b (100).
-        assertEquals(301.0, pinnedReorderAnchor(entries, "conversation:b", 0, PinnedScope.TopLevel))
-        assertEquals(250.0, pinnedReorderAnchor(entries, "conversation:b", 1, PinnedScope.TopLevel))
-        assertEquals(99.0, pinnedReorderAnchor(entries, "folder:f", 2, PinnedScope.TopLevel))
+        // Move the folder between the two chats: order becomes a, f, b.
+        val action = requireNotNull(
+            pinnedOrderAction(entries, "folder:f", 1, PinnedScope.TopLevel),
+        )
+        val chats = action.chatKeys.toMap()
+        val folders = action.folderKeys.toMap()
+        assertEquals(3_000_000L, chats.getValue("a"))
+        assertEquals(2_000_000.0, folders.getValue("f"), 0.0)
+        assertEquals(1_000_000L, chats.getValue("b"))
     }
-
 
     @Test
     fun pinnedInsertionLinePointsAtTheSlotUnderThePointer() {
@@ -651,38 +653,5 @@ class ChatDrawerContentTest {
         )
     }
 
-    @Test
-    fun folderDropProducesAPinnedFolderAnchor() {
-        val folders = listOf(
-            ChatFolder(id = "f", name = "F", isPinned = true, pinnedAt = 300),
-        )
-        val entries = buildDrawerEntries(
-            folders = folders,
-            conversations = listOf(
-                ChatConversation(id = "a", title = "A", isPinned = true, pinnedAt = 200),
-                ChatConversation(id = "b", title = "B", isPinned = true, pinnedAt = 100),
-            ),
-            expandedFolderIds = emptySet(),
-        )
-        val bounds = mapOf(
-            "folder:f" to Rect(0f, 0f, 100f, 44f),
-            "conversation:a" to Rect(0f, 48f, 100f, 92f),
-            "conversation:b" to Rect(0f, 96f, 100f, 140f),
-        )
-        val action = resolveDrawerDrop(
-            drop = DrawerDrop.Folder(
-                folderId = "f",
-                targetFolderId = null,
-                afterTarget = false,
-            ),
-            entries = entries,
-            pointerY = 120f,
-            rowBounds = bounds,
-        )
-        assertTrue(action is DrawerDropAction.PinnedFolder)
-        val pinned = action as DrawerDropAction.PinnedFolder
-        assertEquals("f", pinned.folderId)
-        assertEquals(99.0, pinned.anchor, 0.0)
-    }
 
 }

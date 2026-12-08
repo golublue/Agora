@@ -43,6 +43,9 @@ internal class DrawerDragState {
         private set
     var hoverAfterTarget by mutableStateOf(false)
         private set
+    /** Last pinned-order write promised by the visible insertion line. */
+    var pendingPinnedOrder by mutableStateOf<DrawerDropAction.PinnedOrder?>(null)
+        private set
     /** Window bounds of composed folder rows; read only from drag handlers. */
     val folderBounds: MutableMap<String, Rect> = mutableMapOf()
 
@@ -53,6 +56,7 @@ internal class DrawerDragState {
         get() = kind != null
 
     fun startConversation(conversationId: String, title: String, position: Offset) {
+        pendingPinnedOrder = null
         kind = DrawerDragKind.CONVERSATION
         draggedConversationId = conversationId
         draggedFolderId = null
@@ -61,11 +65,20 @@ internal class DrawerDragState {
     }
 
     fun startFolder(folderId: String, title: String, position: Offset) {
+        pendingPinnedOrder = null
         kind = DrawerDragKind.FOLDER
         draggedFolderId = folderId
         draggedConversationId = null
         label = title
         updatePointer(position)
+    }
+
+    fun setPendingPinnedOrder(order: DrawerDropAction.PinnedOrder?) {
+        pendingPinnedOrder = order
+    }
+
+    fun clearPendingPinnedOrder() {
+        pendingPinnedOrder = null
     }
 
     fun updatePointer(position: Offset) {
