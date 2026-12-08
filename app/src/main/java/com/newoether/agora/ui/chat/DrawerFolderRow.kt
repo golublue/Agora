@@ -203,6 +203,7 @@ internal fun DrawerFolderRow(
                                 detectDragGestures(
                                     onDragStart = { local ->
                                         showMenu = false
+                                        if (expanded) onToggleExpand()
                                         dragState.startFolder(
                                             folderId = folder.id,
                                             title = folder.name,

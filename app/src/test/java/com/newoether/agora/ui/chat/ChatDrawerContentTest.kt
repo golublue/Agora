@@ -24,6 +24,7 @@ import com.newoether.agora.model.ChatFolder
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Rule
@@ -626,6 +627,62 @@ class ChatDrawerContentTest {
         )
         assertEquals(2, end.index)
         assertEquals(140f, end.y)
+    }
+
+
+    @Test
+    fun pinnedInsertionIsHiddenAtTheCurrentGap() {
+        val entries = buildDrawerEntries(
+            folders = emptyList(),
+            conversations = listOf(
+                ChatConversation(id = "a", title = "A", isPinned = true, pinnedAt = 300),
+                ChatConversation(id = "b", title = "B", isPinned = true, pinnedAt = 200),
+                ChatConversation(id = "c", title = "C", isPinned = true, pinnedAt = 100),
+            ),
+            expandedFolderIds = emptySet(),
+        )
+        val bounds = mapOf(
+            "conversation:a" to Rect(0f, 0f, 100f, 44f),
+            "conversation:b" to Rect(0f, 48f, 100f, 92f),
+            "conversation:c" to Rect(0f, 96f, 100f, 140f),
+        )
+        assertNull(
+            computePinnedInsertion(entries, "conversation:b", 60f, bounds, PinnedScope.TopLevel),
+        )
+    }
+
+    @Test
+    fun folderDropProducesAPinnedFolderAnchor() {
+        val folders = listOf(
+            ChatFolder(id = "f", name = "F", isPinned = true, pinnedAt = 300),
+        )
+        val entries = buildDrawerEntries(
+            folders = folders,
+            conversations = listOf(
+                ChatConversation(id = "a", title = "A", isPinned = true, pinnedAt = 200),
+                ChatConversation(id = "b", title = "B", isPinned = true, pinnedAt = 100),
+            ),
+            expandedFolderIds = emptySet(),
+        )
+        val bounds = mapOf(
+            "folder:f" to Rect(0f, 0f, 100f, 44f),
+            "conversation:a" to Rect(0f, 48f, 100f, 92f),
+            "conversation:b" to Rect(0f, 96f, 100f, 140f),
+        )
+        val action = resolveDrawerDrop(
+            drop = DrawerDrop.Folder(
+                folderId = "f",
+                targetFolderId = null,
+                afterTarget = false,
+            ),
+            entries = entries,
+            pointerY = 120f,
+            rowBounds = bounds,
+        )
+        assertTrue(action is DrawerDropAction.PinnedFolder)
+        val pinned = action as DrawerDropAction.PinnedFolder
+        assertEquals("f", pinned.folderId)
+        assertEquals(99.0, pinned.anchor, 0.0)
     }
 
 }

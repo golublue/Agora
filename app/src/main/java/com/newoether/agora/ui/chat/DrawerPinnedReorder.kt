@@ -137,6 +137,10 @@ internal fun computePinnedInsertion(
         val rect = bounds.getValue(entry.key)
         if (pointerY > rect.center.y) insert++
     }
+    // The gap that keeps the row where it already is is not a "new place": do not show a line
+    // there, otherwise a small drag looks like a valid move that then does nothing.
+    val currentIndex = items.indexOfFirst { it.key == draggedKey }
+    if (insert == currentIndex) return null
     val lineY = if (insert < remaining.size) {
         bounds.getValue(remaining[insert].key).top
     } else {
