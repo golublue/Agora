@@ -71,7 +71,15 @@ android {
             versionNameSuffix = "-screenshots"
             ndk {
                 abiFilters.clear()
-                abiFilters += "x86_64"
+                // Screenshot/emulator builds stay x86_64; `-PagoraDebugAbis=arm64-v8a`
+                // builds an installable phone APK for a fast trial loop.
+                val debugAbis = (project.findProperty("agoraDebugAbis") as? String)
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: listOf("x86_64")
+                abiFilters += debugAbis
             }
         }
         release {

@@ -112,7 +112,26 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Fetch prebuilt sherpa-onnx AAR (trial)
+        if: ${{ inputs.skip_tests == true }}
+        run: bash ./.github/fetch-sherpa-aar.sh
+
+      - name: Build arm64 debug APK (trial, no tests)
+        if: ${{ inputs.skip_tests == true }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          chmod +x ./gradlew
+          ./gradlew assembleFdroidDebug -PagoraDebugAbis=arm64-v8a
+
+      - name: Upload trial debug APK
+        if: ${{ inputs.skip_tests == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: agora-fdroid-debug
+          path: app/build/outputs/apk/fdroid/debug/*.apk
+
       - name: Build sherpa-onnx AAR from source
+        if: ${{ inputs.skip_tests != true }}
         # F-Droid does not accept the prebuilt static-link AAR; the release APK
         # must ship the source-built one (the F-Droid recipe runs this same
         # script with SHERPA_ONNX_SRC pointing at its srclibs checkout).
@@ -121,6 +140,7 @@ jobs:
           bash ./.github/build-sherpa-aar.sh
 
       - name: Build PRoot runtime
+        if: ${{ inputs.skip_tests != true }}
         # Pin the NDK explicitly: runners predefine ANDROID_NDK_HOME pointing
         # at a different NDK, which would make the F-Droid reproduction build
         # diverge.
@@ -130,11 +150,13 @@ jobs:
           ./build-proot.sh
 
       - name: Build F-Droid Release APK
+        if: ${{ inputs.skip_tests != true }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleFdroidRelease
 
       - name: Verify PRoot runtime packaging
+        if: ${{ inputs.skip_tests != true }}
         run: |
           apk_path=$(find app/build/outputs/apk/fdroid/release -name '*.apk' -print -quit)
           test -n "$apk_path"
@@ -150,6 +172,7 @@ jobs:
           done
 
       - name: Upload APK
+        if: ${{ inputs.skip_tests != true }}
         uses: actions/upload-artifact@v4
         with:
           name: agora-fdroid-release
