@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -92,6 +95,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -110,6 +114,7 @@ import com.newoether.agora.ui.theme.ChatType
 import com.newoether.agora.util.verticalEdgeFade
 import com.newoether.agora.viewmodel.ChatViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -152,6 +157,9 @@ internal fun DrawerConversationRow(
     var pressOffset by remember { mutableStateOf(DpOffset.Zero) }
     var lastPosition by remember { mutableStateOf(Offset.Zero) }
     var rowOrigin by remember { mutableStateOf(Offset.Zero) }
+    var handleVisible by remember { mutableStateOf(false) }
+    var handleDragActive by remember { mutableStateOf(false) }
+    var handleOrigin by remember { mutableStateOf(Offset.Zero) }
     val selectionContainerColor by animateColorAsState(
         targetValue = if (isSelected) {
             MaterialTheme.colorScheme.secondaryContainer
@@ -179,6 +187,14 @@ internal fun DrawerConversationRow(
         animationSpec = tween(durationMillis = 250),
         label = "drawerConversationSelectionIndicator",
     )
+
+    BackHandler(enabled = showMenu) { showMenu = false }
+    LaunchedEffect(showMenu, handleVisible) {
+        if (handleVisible && !showMenu && !handleDragActive) {
+            delay(1_000)
+            if (!showMenu && !handleDragActive) handleVisible = false
+        }
+    }
 
     val rowContent: @Composable () -> Unit = {
         Surface(
@@ -227,7 +243,7 @@ internal fun DrawerConversationRow(
                     )
                 }
                 .combinedClickable(
-                    enabled = !isSwitching,
+                    enabled = !isSwitching && !handleVisible,
                     hapticFeedbackEnabled = false,
                     onClick = onClick,
                     onLongClick = {
@@ -242,11 +258,13 @@ internal fun DrawerConversationRow(
                             )
                         }
                         showMenu = true
+                        handleVisible = true
                     },
                 ),
             color = selectionContainerColor,
             shape = CircleShape,
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -278,6 +296,54 @@ internal fun DrawerConversationRow(
                     DrawerStatus(indicator, selectionIndicatorColor)
                 }
             }
+            if (handleVisible) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(16.dp)
+                        .fillMaxHeight()
+                        .onGloballyPositioned { handleOrigin = it.positionInWindow() }
+                        .pointerInput(conversation.id, handleVisible) {
+                            detectDragGestures(
+                                onDragStart = { local ->
+                                    handleDragActive = true
+                                    showMenu = false
+                                    dragActive = true
+                                    dragState.startConversation(
+                                        conversationId = conversation.id,
+                                        title = visibleConversationTitle,
+                                        position = handleOrigin + local,
+                                    )
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    dragState.updatePointer(handleOrigin + change.position)
+                                },
+                                onDragEnd = {
+                                    handleDragActive = false
+                                    handleVisible = false
+                                    dragActive = false
+                                    dragState.finish()?.let(onDragDrop)
+                                },
+                                onDragCancel = {
+                                    handleDragActive = false
+                                    handleVisible = false
+                                    dragActive = false
+                                    dragState.cancel()
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.DragIndicator,
+                        contentDescription = null,
+                        tint = selectionIndicatorColor,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+            }
         }
 
         AgoraDropdownMenu(
@@ -286,6 +352,7 @@ internal fun DrawerConversationRow(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
             offset = pressOffset,
+            properties = PopupProperties(focusable = false),
         ) {
             AgoraDropdownMenuItem(
                 text = {
