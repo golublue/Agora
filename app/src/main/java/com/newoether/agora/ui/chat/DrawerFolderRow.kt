@@ -10,8 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,7 +86,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -112,7 +111,6 @@ import com.newoether.agora.ui.theme.ChatType
 import com.newoether.agora.util.verticalEdgeFade
 import com.newoether.agora.viewmodel.ChatViewModel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -137,6 +135,7 @@ internal fun DrawerFolderRow(
     var pressOffset by remember { mutableStateOf(DpOffset.Zero) }
     var lastPosition by remember { mutableStateOf(Offset.Zero) }
     var rowOrigin by remember { mutableStateOf(Offset.Zero) }
+    var iconOrigin by remember { mutableStateOf(Offset.Zero) }
     val isDropTarget = dragState.draggedConversationId != null && dragState.hoveredFolderId == folder.id
     val hoveredContainer by animateColorAsState(
         targetValue = if (isDropTarget) {
@@ -172,77 +171,12 @@ internal fun DrawerFolderRow(
                     size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
                 )
             }
-            .pointerInput(folder.id, showMenu) {
-                val dragThreshold = 24.dp.toPx()
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var released = false
-                    var canceled = false
-                    val timedOut = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                released = true
-                                return@withTimeoutOrNull
-                            }
-                            if (change.isConsumed) {
-                                canceled = true
-                                return@withTimeoutOrNull
-                            }
-                            if ((change.position - down.position).getDistance() >
-                                viewConfiguration.touchSlop
-                            ) {
-                                canceled = true
-                                return@withTimeoutOrNull
-                            }
-                        }
-                    } == null
-                    if (released) {
-                        onToggleExpand()
-                        return@awaitEachGesture
-                    }
-                    if (canceled || !timedOut) return@awaitEachGesture
-
-                    haptics.longPress()
-                    var dragging = false
+            .pointerInput(folder.id) {
+                awaitPointerEventScope {
                     while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        if (!dragging) {
-                            if (change.isConsumed) break
-                            if ((change.position - down.position).getDistance() >= dragThreshold) {
-                                dragging = true
-                                dragState.startFolder(
-                                    folderId = folder.id,
-                                    title = folder.name,
-                                    position = rowOrigin + change.position,
-                                )
-                            }
-                        }
-                        if (dragging) {
-                            change.consume()
-                            dragState.updatePointer(rowOrigin + change.position)
-                        }
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        lastPosition = event.changes.first().position
                     }
-                    if (dragging) {
-                        dragState.finish()?.let(onDragDrop)
-                    } else {
-                        pressOffset = with(density) {
-                            DpOffset(
-                                lastPosition.x.toDp().coerceIn(16.dp, 200.dp),
-                                lastPosition.y.toDp() - 28.dp,
-                            )
-                        }
-                        showMenu = true
-                    }
-                }
-            }
-            .semantics {
-                onClick {
-                    onToggleExpand()
-                    true
                 }
             },
         color = hoveredContainer,
@@ -254,12 +188,43 @@ internal fun DrawerFolderRow(
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.Rounded.Folder,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .onGloballyPositioned { iconOrigin = it.positionInWindow() }
+                    .then(
+                        if (folder.isPinned) {
+                            Modifier.pointerInput(folder.id) {
+                                detectDragGestures(
+                                    onDragStart = { local ->
+                                        showMenu = false
+                                        dragState.startFolder(
+                                            folderId = folder.id,
+                                            title = folder.name,
+                                            position = iconOrigin + local,
+                                        )
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        dragState.updatePointer(iconOrigin + change.position)
+                                    },
+                                    onDragEnd = { dragState.finish()?.let(onDragDrop) },
+                                    onDragCancel = { dragState.cancel() },
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = folder.name,
@@ -268,7 +233,22 @@ internal fun DrawerFolderRow(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = contentColor,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .combinedClickable(
+                        hapticFeedbackEnabled = false,
+                        onClick = onToggleExpand,
+                        onLongClick = {
+                            haptics.longPress()
+                            pressOffset = with(density) {
+                                DpOffset(
+                                    lastPosition.x.toDp().coerceIn(16.dp, 200.dp),
+                                    lastPosition.y.toDp() - 28.dp,
+                                )
+                            }
+                            showMenu = true
+                        },
+                    ),
             )
             Text(
                 text = group.conversations.size.toString(),

@@ -17,6 +17,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 
+/** Which pinned sequence a reorder belongs to. */
+internal sealed interface PinnedScope {
+    data object TopLevel : PinnedScope
+    data class InsideFolder(val folderId: String) : PinnedScope
+}
+
 /** Where the insertion line for a pinned reorder is drawn and which slot it addresses. */
 internal data class DrawerInsertion(val index: Int, val y: Float)
 
@@ -25,7 +31,6 @@ internal sealed interface DrawerDropAction {
     data class MoveToFolder(val conversationId: String, val folderId: String) : DrawerDropAction
     data class PinnedChat(val conversationId: String, val pinnedAt: Long) : DrawerDropAction
     data class PinnedFolder(val folderId: String, val anchor: Double) : DrawerDropAction
-    data class FolderOrder(val folderId: String, val anchor: Double) : DrawerDropAction
 }
 
 /** Pinned rows are the only rows whose order is manual; children of a pinned folder are not. */
@@ -35,6 +40,32 @@ internal fun DrawerEntry.isPinnedTopLevel(): Boolean = when (this) {
     else -> false
 }
 
+/** The pinned sequence this row can be reordered in, or null when its order is recency-only. */
+internal fun DrawerEntry.pinnedScope(): PinnedScope? = when (this) {
+    is DrawerEntry.FolderEntry -> PinnedScope.TopLevel.takeIf { pinnedSection }
+    is DrawerEntry.ConversationEntry -> PinnedScope.TopLevel.takeIf { conversation.isPinned }
+    is DrawerEntry.FolderChatEntry -> {
+        val folderId = conversation.folderId
+        if (conversation.isPinned && folderId != null) {
+            PinnedScope.InsideFolder(folderId)
+        } else {
+            null
+        }
+    }
+
+    else -> null
+}
+
+private fun scopeEntries(entries: List<DrawerEntry>, scope: PinnedScope): List<DrawerEntry> =
+    when (scope) {
+        PinnedScope.TopLevel -> entries.filter { it.isPinnedTopLevel() }
+        is PinnedScope.InsideFolder -> entries
+            .filterIsInstance<DrawerEntry.FolderChatEntry>()
+            .filter {
+                it.conversation.folderId == scope.folderId && it.conversation.isPinned
+            }
+    }
+
 private fun DrawerEntry.pinnedOrderKey(): Double? = when (this) {
     is DrawerEntry.FolderEntry -> {
         val folder = group.folder
@@ -42,22 +73,24 @@ private fun DrawerEntry.pinnedOrderKey(): Double? = when (this) {
             ?: (if (folder.pinnedAt > 0L) folder.pinnedAt else folder.createdAt).toDouble()
     }
 
-    is DrawerEntry.ConversationEntry -> {
-        val conversation = conversation
+    is DrawerEntry.ConversationEntry ->
         (if (conversation.pinnedAt > 0L) conversation.pinnedAt else conversation.lastUpdated).toDouble()
-    }
+
+    is DrawerEntry.FolderChatEntry ->
+        (if (conversation.pinnedAt > 0L) conversation.pinnedAt else conversation.lastUpdated).toDouble()
 
     else -> null
 }
 
-/** Sort key that puts [draggedKey] into [insertIndex] among the other pinned rows. */
+/** Sort key that puts [draggedKey] into [insertIndex] among the other rows of [scope]. */
 internal fun pinnedReorderAnchor(
     entries: List<DrawerEntry>,
     draggedKey: String,
     insertIndex: Int,
+    scope: PinnedScope,
 ): Double? {
-    val keys = entries
-        .filter { it.isPinnedTopLevel() && it.key != draggedKey }
+    val keys = scopeEntries(entries, scope)
+        .filter { it.key != draggedKey }
         .mapNotNull { it.pinnedOrderKey() }
     if (keys.isEmpty()) return null
     val index = insertIndex.coerceIn(0, keys.size)
@@ -76,8 +109,8 @@ internal fun pinnedReorderAnchor(
 internal fun pinnedChatTime(anchor: Double): Long = anchor.toLong().coerceAtLeast(1L)
 
 /**
- * Resolves the slot between pinned rows under the pointer. Every pinned row must be composed so
- * the index is exact; otherwise the indicator is hidden rather than pointing at a wrong slot.
+ * Resolves the slot between pinned rows of [scope] under the pointer. Every row of the scope must
+ * be composed so the index is exact; otherwise the indicator is hidden instead of lying.
  */
 internal fun computePinnedInsertion(
     entries: List<DrawerEntry>,
@@ -86,14 +119,16 @@ internal fun computePinnedInsertion(
     listOriginY: Float,
     layoutInfo: LazyListLayoutInfo,
     actionRows: Int,
+    scope: PinnedScope,
 ): DrawerInsertion? {
-    val pinned = entries.filter { it.isPinnedTopLevel() }
-    if (pinned.none { it.key == draggedKey }) return null
-    val remaining = pinned.filter { it.key != draggedKey }
+    val items = scopeEntries(entries, scope)
+    if (items.none { it.key == draggedKey }) return null
+    val remaining = items.filter { it.key != draggedKey }
     if (remaining.isEmpty()) return null
+    val scopeKeys = items.mapTo(mutableSetOf()) { it.key }
     val bounds = layoutInfo.visibleItemsInfo.mapNotNull { info ->
         val entry = entries.getOrNull(info.index - actionRows) ?: return@mapNotNull null
-        if (!entry.isPinnedTopLevel() || entry.key == draggedKey) return@mapNotNull null
+        if (entry.key !in scopeKeys || entry.key == draggedKey) return@mapNotNull null
         val top = listOriginY + info.offset
         entry.key to (top to top + info.size)
     }.toMap()
@@ -131,28 +166,27 @@ internal fun resolveDrawerDrop(
                 return DrawerDropAction.MoveToFolder(drop.conversationId, folderId)
             }
             val key = "conversation:${drop.conversationId}"
+            val entry = entries.firstOrNull { it.key == key } ?: return null
+            val scope = entry.pinnedScope() ?: return null
             val insertion = computePinnedInsertion(
-                entries, key, pointerY, listOriginY, layoutInfo, actionRows,
+                entries, key, pointerY, listOriginY, layoutInfo, actionRows, scope,
             ) ?: return null
-            val anchor = pinnedReorderAnchor(entries, key, insertion.index) ?: return null
+            val anchor = pinnedReorderAnchor(entries, key, insertion.index, scope)
+                ?: return null
             return DrawerDropAction.PinnedChat(drop.conversationId, pinnedChatTime(anchor))
         }
 
         is DrawerDrop.Folder -> {
             val key = "folder:${drop.folderId}"
-            val entry = entries.firstOrNull { it.key == key }
-            if (entry is DrawerEntry.FolderEntry && entry.pinnedSection) {
-                val insertion = computePinnedInsertion(
-                    entries, key, pointerY, listOriginY, layoutInfo, actionRows,
-                ) ?: return null
-                val anchor = pinnedReorderAnchor(entries, key, insertion.index) ?: return null
-                return DrawerDropAction.PinnedFolder(drop.folderId, anchor)
-            }
-            val target = drop.targetFolderId
-            if (target == null || target == drop.folderId) return null
-            val anchor = folderDropAnchor(entries, drop.folderId, target, drop.afterTarget)
+            val entry = entries.firstOrNull { it.key == key } as? DrawerEntry.FolderEntry
                 ?: return null
-            return DrawerDropAction.FolderOrder(drop.folderId, anchor)
+            if (!entry.pinnedSection) return null
+            val insertion = computePinnedInsertion(
+                entries, key, pointerY, listOriginY, layoutInfo, actionRows, PinnedScope.TopLevel,
+            ) ?: return null
+            val anchor = pinnedReorderAnchor(entries, key, insertion.index, PinnedScope.TopLevel)
+                ?: return null
+            return DrawerDropAction.PinnedFolder(drop.folderId, anchor)
         }
     }
 }

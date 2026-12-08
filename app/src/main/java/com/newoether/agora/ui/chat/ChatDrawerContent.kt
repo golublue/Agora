@@ -201,6 +201,7 @@ internal fun ChatDrawerContent(
     val folderList by viewModel.folders.collectAsState()
     val folders = folderList.orEmpty()
     var expandedFolderIds by remember { mutableStateOf(emptySet<String>()) }
+    var lastRevealedConversationId by remember { mutableStateOf<String?>(null) }
     val entries = remember(folders, conversations, expandedFolderIds) {
         buildDrawerEntries(folders, conversations, expandedFolderIds)
     }
@@ -221,10 +222,14 @@ internal fun ChatDrawerContent(
     val dragState = rememberDrawerDragState()
     var drawerOrigin by remember { mutableStateOf(Offset.Zero) }
 
-    // Opening a chat that lives in a collapsed folder must reveal it.
+    // Reveal a folder only when the open conversation changes, never on every list emission:
+    // otherwise a manual collapse would immediately re-open.
     LaunchedEffect(drawerConversationId, folders, conversations) {
-        val folderId = conversations.firstOrNull { it.id == drawerConversationId }?.folderId
+        val conversationId = drawerConversationId ?: return@LaunchedEffect
+        if (conversationId == lastRevealedConversationId) return@LaunchedEffect
+        val folderId = conversations.firstOrNull { it.id == conversationId }?.folderId
             ?: return@LaunchedEffect
+        lastRevealedConversationId = conversationId
         if (folderId in folders.map { it.id } && folderId !in expandedFolderIds) {
             expandedFolderIds = expandedFolderIds + folderId
         }
@@ -257,10 +262,8 @@ internal fun ChatDrawerContent(
                 actionRows = DrawerActionRows,
             ) ?: return
             when (action) {
-                is DrawerDropAction.MoveToFolder -> {
+                is DrawerDropAction.MoveToFolder ->
                     viewModel.moveConversationToFolder(action.conversationId, action.folderId)
-                    expandedFolderIds = expandedFolderIds + action.folderId
-                }
 
                 is DrawerDropAction.PinnedChat ->
                     viewModel.movePinnedChat(action.conversationId, action.pinnedAt)
@@ -268,8 +271,6 @@ internal fun ChatDrawerContent(
                 is DrawerDropAction.PinnedFolder ->
                     viewModel.moveChatFolder(action.folderId, action.anchor)
 
-                is DrawerDropAction.FolderOrder ->
-                    viewModel.moveChatFolder(action.folderId, action.anchor)
             }
         }
         val searchListState = rememberLazyListState()
@@ -310,8 +311,12 @@ internal fun ChatDrawerContent(
             ?: dragState.draggedFolderId?.let { "folder:$it" }
         val conversationOverFolder =
             dragState.draggedConversationId != null && dragState.hoveredFolderId != null
+        val draggedScope = draggedKey
+            ?.let { key -> entries.firstOrNull { it.key == key } }
+            ?.pinnedScope()
         val pinnedInsertion = if (
-            dragState.isDragging && !conversationOverFolder && !search.isActive && draggedKey != null
+            dragState.isDragging && !conversationOverFolder && !search.isActive &&
+            draggedKey != null && draggedScope != null
         ) {
             computePinnedInsertion(
                 entries = entries,
@@ -320,6 +325,7 @@ internal fun ChatDrawerContent(
                 listOriginY = listOrigin.y,
                 layoutInfo = conversationListState.layoutInfo,
                 actionRows = DrawerActionRows,
+                scope = draggedScope,
             )
         } else {
             null

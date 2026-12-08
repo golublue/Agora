@@ -10,8 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -66,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,8 +88,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,7 +112,7 @@ import com.newoether.agora.ui.theme.ChatType
 import com.newoether.agora.util.verticalEdgeFade
 import com.newoether.agora.viewmodel.ChatViewModel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -150,8 +150,10 @@ internal fun DrawerConversationRow(
         interaction = interaction,
     )
     val menuEnabled = !isSwitching
-    val rowClick = { if (!isSwitching) onClick() }
     var showMenu by remember { mutableStateOf(false) }
+    var handleVisible by remember { mutableStateOf(false) }
+    var handleDragging by remember { mutableStateOf(false) }
+    var handleOrigin by remember { mutableStateOf(Offset.Zero) }
     var pressOffset by remember { mutableStateOf(DpOffset.Zero) }
     var lastPosition by remember { mutableStateOf(Offset.Zero) }
     var rowOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -184,6 +186,12 @@ internal fun DrawerConversationRow(
     )
 
     BackHandler(enabled = showMenu) { showMenu = false }
+    LaunchedEffect(showMenu, handleVisible) {
+        if (handleVisible && !showMenu && !handleDragging) {
+            delay(1_500)
+            if (!showMenu && !handleDragging) handleVisible = false
+        }
+    }
 
     val rowContent: @Composable () -> Unit = {
         Surface(
@@ -205,80 +213,22 @@ internal fun DrawerConversationRow(
                         }
                     }
                 }
-                .pointerInput(conversation.id, showMenu, isSwitching) {
-                    if (isSwitching) return@pointerInput
-                    val dragThreshold = 24.dp.toPx()
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var released = false
-                        var canceled = false
-                        val timedOut = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    released = true
-                                    return@withTimeoutOrNull
-                                }
-                                if (change.isConsumed) {
-                                    canceled = true
-                                    return@withTimeoutOrNull
-                                }
-                                if ((change.position - down.position).getDistance() >
-                                    viewConfiguration.touchSlop
-                                ) {
-                                    canceled = true
-                                    return@withTimeoutOrNull
-                                }
-                            }
-                        } == null
-                        if (released) {
-                            rowClick()
-                            return@awaitEachGesture
-                        }
-                        if (canceled || !timedOut) return@awaitEachGesture
-
+                .combinedClickable(
+                    enabled = !isSwitching && !handleVisible,
+                    hapticFeedbackEnabled = false,
+                    onClick = onClick,
+                    onLongClick = {
                         haptics.longPress()
-                        var dragging = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            if (!dragging) {
-                                if (change.isConsumed) break
-                                if ((change.position - down.position).getDistance() >= dragThreshold) {
-                                    dragging = true
-                                    dragState.startConversation(
-                                        conversationId = conversation.id,
-                                        title = visibleConversationTitle,
-                                        position = rowOrigin + change.position,
-                                    )
-                                }
-                            }
-                            if (dragging) {
-                                change.consume()
-                                dragState.updatePointer(rowOrigin + change.position)
-                            }
+                        pressOffset = with(density) {
+                            DpOffset(
+                                lastPosition.x.toDp().coerceIn(96.dp, 200.dp),
+                                lastPosition.y.toDp() - 28.dp,
+                            )
                         }
-                        if (dragging) {
-                            dragState.finish()?.let(onDragDrop)
-                        } else {
-                            pressOffset = with(density) {
-                                DpOffset(
-                                    lastPosition.x.toDp().coerceIn(16.dp, 200.dp),
-                                    lastPosition.y.toDp() - 28.dp,
-                                )
-                            }
-                            showMenu = true
-                        }
-                    }
-                }
-                .semantics {
-                    onClick {
-                        rowClick()
-                        true
-                    }
-                },
+                        showMenu = true
+                        handleVisible = true
+                    },
+                ),
             color = selectionContainerColor,
             shape = CircleShape,
         ) {
@@ -288,6 +238,49 @@ internal fun DrawerConversationRow(
                     .padding(start = if (inFolder) 28.dp else 16.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (handleVisible) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .onGloballyPositioned { handleOrigin = it.positionInWindow() }
+                            .pointerInput(conversation.id) {
+                                detectDragGestures(
+                                    onDragStart = { local ->
+                                        handleDragging = true
+                                        showMenu = false
+                                        dragState.startConversation(
+                                            conversationId = conversation.id,
+                                            title = visibleConversationTitle,
+                                            position = handleOrigin + local,
+                                        )
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        dragState.updatePointer(handleOrigin + change.position)
+                                    },
+                                    onDragEnd = {
+                                        handleDragging = false
+                                        handleVisible = false
+                                        dragState.finish()?.let(onDragDrop)
+                                    },
+                                    onDragCancel = {
+                                        handleDragging = false
+                                        handleVisible = false
+                                        dragState.cancel()
+                                    },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.DragIndicator,
+                            contentDescription = null,
+                            tint = selectionIndicatorColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Crossfade(
                     targetState = visibleConversationTitle,
                     animationSpec = tween(

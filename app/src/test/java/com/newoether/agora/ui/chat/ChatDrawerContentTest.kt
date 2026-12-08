@@ -593,9 +593,9 @@ class ChatDrawerContentTest {
             expandedFolderIds = emptySet(),
         )
         // Pinned order: folder:f (300), conversation:a (200), conversation:b (100).
-        assertEquals(301.0, pinnedReorderAnchor(entries, "conversation:b", 0))
-        assertEquals(250.0, pinnedReorderAnchor(entries, "conversation:b", 1))
-        assertEquals(99.0, pinnedReorderAnchor(entries, "folder:f", 2))
+        assertEquals(301.0, pinnedReorderAnchor(entries, "conversation:b", 0, PinnedScope.TopLevel))
+        assertEquals(250.0, pinnedReorderAnchor(entries, "conversation:b", 1, PinnedScope.TopLevel))
+        assertEquals(99.0, pinnedReorderAnchor(entries, "folder:f", 2, PinnedScope.TopLevel))
     }
 
 }
