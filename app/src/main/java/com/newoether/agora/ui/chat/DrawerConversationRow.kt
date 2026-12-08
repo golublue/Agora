@@ -193,6 +193,10 @@ internal fun DrawerConversationRow(
         }
     }
 
+    DisposableEffect(conversation.id) {
+        onDispose { dragState.rowBounds.remove("conversation:${conversation.id}") }
+    }
+
     val rowContent: @Composable () -> Unit = {
         Surface(
             modifier = Modifier
@@ -200,7 +204,13 @@ internal fun DrawerConversationRow(
                 .height(44.dp)
                 .padding(vertical = 2.dp)
                 .clip(CircleShape)
-                .onGloballyPositioned { rowOrigin = it.positionInWindow() }
+                .onGloballyPositioned { coords ->
+                    rowOrigin = coords.positionInWindow()
+                    dragState.rowBounds["conversation:${conversation.id}"] = Rect(
+                        offset = rowOrigin,
+                        size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                    )
+                }
                 .pointerInput(showMenu) {
                     if (!showMenu) {
                         awaitPointerEventScope {

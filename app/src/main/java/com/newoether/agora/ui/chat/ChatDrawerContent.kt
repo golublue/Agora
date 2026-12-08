@@ -250,16 +250,12 @@ internal fun ChatDrawerContent(
             }
     ) {
         val conversationListState = rememberLazyListState()
-        var listOrigin by remember { mutableStateOf(Offset.Zero) }
-
         fun finishDrop(drop: DrawerDrop) {
             val action = resolveDrawerDrop(
                 drop = drop,
                 entries = entries,
                 pointerY = dragState.pointer.y,
-                listOriginY = listOrigin.y,
-                layoutInfo = conversationListState.layoutInfo,
-                actionRows = DrawerActionRows,
+                rowBounds = dragState.rowBounds,
             ) ?: return
             when (action) {
                 is DrawerDropAction.MoveToFolder ->
@@ -322,9 +318,7 @@ internal fun ChatDrawerContent(
                 entries = entries,
                 draggedKey = draggedKey,
                 pointerY = dragState.pointer.y,
-                listOriginY = listOrigin.y,
-                layoutInfo = conversationListState.layoutInfo,
-                actionRows = DrawerActionRows,
+                rowBounds = dragState.rowBounds,
                 scope = draggedScope,
             )
         } else {
@@ -414,7 +408,6 @@ internal fun ChatDrawerContent(
                                     contentPadding = PaddingValues(top = DrawerListTopInset),
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .onGloballyPositioned { listOrigin = it.positionInWindow() }
                                         .verticalEdgeFade(
                                             edgeFadeDp = 40f,
                                             topWeight = stw,

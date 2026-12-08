@@ -46,6 +46,9 @@ internal class DrawerDragState {
     /** Window bounds of composed folder rows; read only from drag handlers. */
     val folderBounds: MutableMap<String, Rect> = mutableMapOf()
 
+    /** Window bounds of every composed drawer row, keyed like [DrawerEntry.key]. */
+    val rowBounds: MutableMap<String, Rect> = mutableMapOf()
+
     val isDragging: Boolean
         get() = kind != null
 

@@ -155,7 +155,10 @@ internal fun DrawerFolderRow(
     BackHandler(enabled = showMenu) { showMenu = false }
 
     DisposableEffect(folder.id) {
-        onDispose { dragState.folderBounds.remove(folder.id) }
+        onDispose {
+            dragState.folderBounds.remove(folder.id)
+            dragState.rowBounds.remove("folder:${folder.id}")
+        }
     }
 
     Surface(
@@ -166,10 +169,12 @@ internal fun DrawerFolderRow(
             .clip(CircleShape)
             .onGloballyPositioned { coords ->
                 rowOrigin = coords.positionInWindow()
-                dragState.folderBounds[folder.id] = Rect(
+                val bounds = Rect(
                     offset = rowOrigin,
                     size = Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
                 )
+                dragState.folderBounds[folder.id] = bounds
+                dragState.rowBounds["folder:${folder.id}"] = bounds
             }
             .pointerInput(folder.id) {
                 awaitPointerEventScope {
@@ -190,7 +195,7 @@ internal fun DrawerFolderRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(28.dp)
                     .onGloballyPositioned { iconOrigin = it.positionInWindow() }
                     .then(
                         if (folder.isPinned) {

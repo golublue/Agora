@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -596,6 +597,35 @@ class ChatDrawerContentTest {
         assertEquals(301.0, pinnedReorderAnchor(entries, "conversation:b", 0, PinnedScope.TopLevel))
         assertEquals(250.0, pinnedReorderAnchor(entries, "conversation:b", 1, PinnedScope.TopLevel))
         assertEquals(99.0, pinnedReorderAnchor(entries, "folder:f", 2, PinnedScope.TopLevel))
+    }
+
+
+    @Test
+    fun pinnedInsertionLinePointsAtTheSlotUnderThePointer() {
+        val entries = buildDrawerEntries(
+            folders = emptyList(),
+            conversations = listOf(
+                ChatConversation(id = "a", title = "A", isPinned = true, pinnedAt = 300),
+                ChatConversation(id = "b", title = "B", isPinned = true, pinnedAt = 200),
+                ChatConversation(id = "c", title = "C", isPinned = true, pinnedAt = 100),
+            ),
+            expandedFolderIds = emptySet(),
+        )
+        val bounds = mapOf(
+            "conversation:a" to Rect(0f, 0f, 100f, 44f),
+            "conversation:b" to Rect(0f, 48f, 100f, 92f),
+            "conversation:c" to Rect(0f, 96f, 100f, 140f),
+        )
+        val middle = requireNotNull(
+            computePinnedInsertion(entries, "conversation:a", 80f, bounds, PinnedScope.TopLevel),
+        )
+        assertEquals(1, middle.index)
+        assertEquals(96f, middle.y)
+        val end = requireNotNull(
+            computePinnedInsertion(entries, "conversation:a", 130f, bounds, PinnedScope.TopLevel),
+        )
+        assertEquals(2, end.index)
+        assertEquals(140f, end.y)
     }
 
 }

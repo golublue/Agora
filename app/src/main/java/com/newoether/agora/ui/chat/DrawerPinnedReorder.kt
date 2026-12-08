@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -109,43 +109,38 @@ internal fun pinnedReorderAnchor(
 internal fun pinnedChatTime(anchor: Double): Long = anchor.toLong().coerceAtLeast(1L)
 
 /**
- * Resolves the slot between pinned rows of [scope] under the pointer. Every row of the scope must
- * be composed so the index is exact; otherwise the indicator is hidden instead of lying.
+ * Resolves the slot between pinned rows of [scope] under the pointer, using the rows' real window
+ * bounds. Every row of the scope must be composed so the index is exact; otherwise the indicator is
+ * hidden instead of lying.
  */
 internal fun computePinnedInsertion(
     entries: List<DrawerEntry>,
     draggedKey: String,
     pointerY: Float,
-    listOriginY: Float,
-    layoutInfo: LazyListLayoutInfo,
-    actionRows: Int,
+    rowBounds: Map<String, Rect>,
     scope: PinnedScope,
 ): DrawerInsertion? {
     val items = scopeEntries(entries, scope)
     if (items.none { it.key == draggedKey }) return null
     val remaining = items.filter { it.key != draggedKey }
     if (remaining.isEmpty()) return null
-    val scopeKeys = items.mapTo(mutableSetOf()) { it.key }
-    val bounds = layoutInfo.visibleItemsInfo.mapNotNull { info ->
-        val entry = entries.getOrNull(info.index - actionRows) ?: return@mapNotNull null
-        if (entry.key !in scopeKeys || entry.key == draggedKey) return@mapNotNull null
-        val top = listOriginY + info.offset
-        entry.key to (top to top + info.size)
+    val bounds = remaining.mapNotNull { entry ->
+        rowBounds[entry.key]?.let { entry.key to it }
     }.toMap()
-    if (remaining.any { it.key !in bounds }) return null
-    val firstTop = bounds.getValue(remaining.first().key).first
-    val lastBottom = bounds.getValue(remaining.last().key).second
+    if (bounds.size != remaining.size) return null
+    val firstTop = bounds.getValue(remaining.first().key).top
+    val lastBottom = bounds.getValue(remaining.last().key).bottom
     val tolerance = 12f
     if (pointerY < firstTop - tolerance || pointerY > lastBottom + tolerance) return null
     var insert = 0
     for (entry in remaining) {
-        val (top, bottom) = bounds.getValue(entry.key)
-        if (pointerY > (top + bottom) / 2f) insert++
+        val rect = bounds.getValue(entry.key)
+        if (pointerY > rect.center.y) insert++
     }
     val lineY = if (insert < remaining.size) {
-        bounds.getValue(remaining[insert].key).first
+        bounds.getValue(remaining[insert].key).top
     } else {
-        bounds.getValue(remaining.last().key).second
+        bounds.getValue(remaining.last().key).bottom
     }
     return DrawerInsertion(index = insert, y = lineY)
 }
@@ -155,9 +150,7 @@ internal fun resolveDrawerDrop(
     drop: DrawerDrop,
     entries: List<DrawerEntry>,
     pointerY: Float,
-    listOriginY: Float,
-    layoutInfo: LazyListLayoutInfo,
-    actionRows: Int,
+    rowBounds: Map<String, Rect>,
 ): DrawerDropAction? {
     when (drop) {
         is DrawerDrop.Conversation -> {
@@ -168,9 +161,8 @@ internal fun resolveDrawerDrop(
             val key = "conversation:${drop.conversationId}"
             val entry = entries.firstOrNull { it.key == key } ?: return null
             val scope = entry.pinnedScope() ?: return null
-            val insertion = computePinnedInsertion(
-                entries, key, pointerY, listOriginY, layoutInfo, actionRows, scope,
-            ) ?: return null
+            val insertion = computePinnedInsertion(entries, key, pointerY, rowBounds, scope)
+                ?: return null
             val anchor = pinnedReorderAnchor(entries, key, insertion.index, scope)
                 ?: return null
             return DrawerDropAction.PinnedChat(drop.conversationId, pinnedChatTime(anchor))
@@ -182,7 +174,7 @@ internal fun resolveDrawerDrop(
                 ?: return null
             if (!entry.pinnedSection) return null
             val insertion = computePinnedInsertion(
-                entries, key, pointerY, listOriginY, layoutInfo, actionRows, PinnedScope.TopLevel,
+                entries, key, pointerY, rowBounds, PinnedScope.TopLevel,
             ) ?: return null
             val anchor = pinnedReorderAnchor(entries, key, insertion.index, PinnedScope.TopLevel)
                 ?: return null
